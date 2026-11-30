@@ -1,0 +1,41 @@
+<resources>
+    <string name="app_name">OpenBoat</string>
+    <string name="subtitle">Open watch faces for boAt / FitCloud Pro watches</string>
+
+    <string name="section_watch">Watch</string>
+    <string name="scan">Scan for watches</string>
+    <string name="not_connected">Not connected</string>
+    <string name="scan_done">%1$d watch(es) found</string>
+    <string name="connected_to">Connected to %1$s</string>
+
+    <string name="custom_face">Custom watch face</string>
+    <string name="face_hint">Pick a photo, confirm your watch panel size, then upload. The photo is centre-cropped; hour, minute and second hands are drawn automatically.</string>
+    <string name="choose_image">Choose background image</string>
+    <string name="preview_description">Selected background preview</string>
+    <string name="width">Width</string>
+    <string name="height">Height</string>
+    <string name="pixel_type">Panel pixel format</string>
+    <string name="build_upload">Build &amp; upload watch face</string>
+    <string name="percent">%1$d%%</string>
+    <string name="idle">Idle</string>
+
+    <string name="bluetooth_required">Bluetooth permissions are required to scan</string>
+    <string name="enable_bluetooth">Please enable Bluetooth</string>
+    <string name="no_watches">No named watches found. Try again.</string>
+    <string name="scanning">Scanning\u2026</string>
+    <string name="connecting">Connecting\u2026</string>
+    <string name="connect_first">Connect to a watch first</string>
+    <string name="choose_first">Choose a background image first</string>
+    <string name="image_failed">Could not load that image</string>
+    <string name="invalid_size">Width and height must be between 32 and 1023 pixels</string>
+    <string name="upload_success">Watch face uploaded successfully</string>
+    <string name="upload_rejected">The watch rejected the face (%1$s)</string>
+    <string name="upload_failed">Upload failed: %1$s</string>
+    <string name="build_failed">Could not build the watch face: %1$s</string>
+
+    <string-array name="pixel_type_labels">
+        <item>0 \u2013 RGB565 big-endian</item>
+        <item>1 \u2013 RGBA / 20-byte header</item>
+        <item>2 \u2013 RGB565 + alpha</item>
+    </string-array>
+</resources>

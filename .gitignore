@@ -1,0 +1,22 @@
+# Build outputs
+build/
+app/build/
+.gradle/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Reverse-engineering scratch (large, not committed)
+work/
+*.xapk
+
+# OS
+.DS_Store
+Thumbs.db
