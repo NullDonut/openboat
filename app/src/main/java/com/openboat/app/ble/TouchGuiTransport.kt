@@ -637,9 +637,16 @@ class TouchGuiTransport(private val context: Context) {
             }
 
             val service27f0 = gatt.getService(SERVICE_27F0)
+            val service0af0 = gatt.getService(SERVICE_0AF0)
             val service2760 = gatt.getService(SERVICE_2760)
+            // Modern TouchGUI uses 0x27f1/0x27f6; older TouchElx firmware
+            // reuses the 0x0af0 service with 0x0af1/0x0af6.
             val cmd = service27f0?.getCharacteristic(CHAR_27F1)
+                ?: service0af0?.getCharacteristic(CHAR_0AF1)
+                ?: service27f0?.getCharacteristic(CHAR_0AF1)
             val file = service27f0?.getCharacteristic(CHAR_27F6)
+                ?: service0af0?.getCharacteristic(CHAR_0AF6)
+                ?: service27f0?.getCharacteristic(CHAR_0AF6)
             if (cmd == null || file == null) {
                 fail("watch does not expose the TouchGUI channels")
                 return
@@ -647,12 +654,15 @@ class TouchGuiTransport(private val context: Context) {
             commandChar = cmd
             fileChar = file
 
-            val notifyChars = listOfNotNull(
-                service27f0?.getCharacteristic(CHAR_27F7),
-                service27f0?.getCharacteristic(CHAR_27F2),
-                service2760?.getCharacteristic(CHAR_2762),
-                service2760?.getCharacteristic(CHAR_2764),
-            )
+            // The vendor SDK subscribes to every NOTIFY characteristic in the
+            // three TouchGUI services, so mirror that instead of guessing.
+            val notifyChars = listOfNotNull(service0af0, service27f0, service2760)
+                .flatMap { it.characteristics }
+                .filter { characteristic ->
+                    characteristic.properties and
+                        (BluetoothGattCharacteristic.PROPERTY_NOTIFY or
+                            BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0
+                }
 
             scope.launch {
                 try {
@@ -751,10 +761,13 @@ class TouchGuiTransport(private val context: Context) {
     companion object {
         val SERVICE_27F0: UUID = uuid(0x27F0)
         val SERVICE_2760: UUID = uuid(0x2760)
+        val SERVICE_0AF0: UUID = uuid(0x0AF0)
         val CHAR_27F1: UUID = uuid(0x27F1)
         val CHAR_27F2: UUID = uuid(0x27F2)
         val CHAR_27F6: UUID = uuid(0x27F6)
         val CHAR_27F7: UUID = uuid(0x27F7)
+        val CHAR_0AF1: UUID = uuid(0x0AF1)
+        val CHAR_0AF6: UUID = uuid(0x0AF6)
         val CHAR_2761: UUID = uuid(0x2761)
         val CHAR_2762: UUID = uuid(0x2762)
         val CHAR_2763: UUID = uuid(0x2763)
