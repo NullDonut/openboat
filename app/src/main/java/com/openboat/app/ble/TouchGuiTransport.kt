@@ -1,0 +1,727 @@
+package com.openboat.app.ble
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothStatusCodes
+import android.content.Context
+import android.os.Build
+import com.openboat.app.protocol.TouchGuiProtocol
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
+import java.util.UUID
+
+/**
+ * GATT transport for the TouchGUI SDK family (`com.touchgui.sdk`).
+ *
+ * The protocol uses two logical channels:
+ *  - channel 2 (`0x27f1` write / `0x27f2` notify) for commands,
+ *  - channel 1 (`0x27f6` write / `0x27f7` notify) for file transfer.
+ *
+ * Channels 3 and 4 (`0x2761`/`0x2763`) are enabled for notifications as well,
+ * because some watches answer on them; packets are matched by their
+ * `[command, subCommand]` prefix instead of the characteristic they arrive on.
+ */
+class TouchGuiTransport(private val context: Context) {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val notifications = Channel<ByteArray>(Channel.UNLIMITED)
+    private val writeMutex = Mutex()
+
+    private val _state = MutableStateFlow<TransportState>(TransportState.Connecting)
+    val state: StateFlow<TransportState> = _state.asStateFlow()
+
+    /** Optional sink for human-readable diagnostics (called off the UI thread). */
+    @Volatile
+    var onDiagnostic: ((String) -> Unit)? = null
+
+    @Volatile
+    private var gatt: BluetoothGatt? = null
+
+    @Volatile
+    private var commandChar: BluetoothGattCharacteristic? = null
+
+    @Volatile
+    private var fileChar: BluetoothGattCharacteristic? = null
+
+    @Volatile
+    private var pendingWrite: CompletableDeferred<Boolean>? = null
+
+    @Volatile
+    private var pendingDescriptor: CompletableDeferred<Boolean>? = null
+
+    @Volatile
+    private var ready: CompletableDeferred<Result<Unit>>? = null
+
+    @Volatile
+    private var mtuDeferred: CompletableDeferred<Int>? = null
+
+    @Volatile
+    private var mtu = 23
+
+    @Volatile
+    private var closed = false
+
+    /** Negotiated protocol version, set by [initialize]. */
+    @Volatile
+    var protocolVersion: Int = 0
+        private set
+
+    /** Largest ATT payload the device accepted, capped the same way as the SDK. */
+    val chunkSize: Int get() = (minOf(mtu, MAX_MTU) - 6).coerceAtLeast(1)
+
+    // ------------------------------------------------------------ lifecycle
+
+    @SuppressLint("MissingPermission")
+    suspend fun connect(device: BluetoothDevice, timeoutMs: Long = 20_000): Boolean {
+        if (closed) throw IllegalStateException("transport is closed")
+
+        val deferred = CompletableDeferred<Result<Unit>>()
+        ready = deferred
+        _state.value = TransportState.Connecting
+
+        val created = try {
+            device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+        } catch (e: SecurityException) {
+            _state.value = TransportState.Failed(e.message ?: "missing Bluetooth permission")
+            return false
+        }
+        if (created == null) {
+            _state.value = TransportState.Failed("could not create GATT client")
+            return false
+        }
+        gatt = created
+
+        val result = withTimeoutOrNull(timeoutMs) { deferred.await() }
+            ?: run {
+                _state.value = TransportState.Failed("connection timed out")
+                close()
+                return false
+            }
+        if (result.isFailure) {
+            val message = result.exceptionOrNull()?.message ?: "connection failed"
+            _state.value = TransportState.Failed(message)
+            close()
+            return false
+        }
+        _state.value = TransportState.Connected
+        return true
+    }
+
+    @SuppressLint("MissingPermission")
+    fun close() {
+        if (closed) return
+        closed = true
+        ready?.cancel()
+        ready = null
+        notifications.close()
+        try {
+            gatt?.disconnect()
+            gatt?.close()
+        } catch (_: Exception) {
+            // Nothing useful to do while tearing down.
+        }
+        gatt = null
+        scope.cancel()
+        if (_state.value !is TransportState.Failed) {
+            _state.value = TransportState.Disconnected(null)
+        }
+    }
+
+    // ------------------------------------------------------------- handshake
+
+    /**
+     * Reads the device block and completes the session handshake. Must be
+     * called after [connect] returns `true` and before [uploadDial].
+     */
+    suspend fun initialize(): TouchGuiProtocol.DeviceInfo {
+        val raw = request(
+            characteristic = command(),
+            frame = TouchGuiProtocol.buildDeviceInfoRequest(),
+            command = TouchGuiProtocol.CMD_DEVICE_INFO,
+            subCommand = TouchGuiProtocol.SUB_DEVICE_INFO,
+            timeoutMs = 6_000,
+        )
+        val info = TouchGuiProtocol.parseDeviceInfo(raw)
+            ?: throw IOException("watch returned a malformed device info block")
+        protocolVersion = info.protocolVersion
+        diagnostic(
+            "Device: id=${info.id} platform=${info.platform} " +
+                "protocol=${info.protocolVersion} ${info.screenWidth}x${info.screenHeight} " +
+                "shape=${info.shape} battery=${info.energy}%",
+        )
+
+        val initSub = if (info.protocolVersion >= 777) {
+            TouchGuiProtocol.SUB_INIT_MODERN
+        } else {
+            TouchGuiProtocol.SUB_INIT_LEGACY
+        }
+        request(
+            characteristic = command(),
+            frame = TouchGuiProtocol.buildInit(info.protocolVersion),
+            command = TouchGuiProtocol.CMD_DEVICE_INFO,
+            subCommand = initSub,
+            timeoutMs = 6_000,
+        )
+        diagnostic("Handshake complete")
+
+        if (info.pairFlag == 1) {
+            try {
+                val bind = request(
+                    characteristic = command(),
+                    frame = TouchGuiProtocol.buildBind(),
+                    command = 0x04,
+                    subCommand = 0x01,
+                    timeoutMs = 4_000,
+                )
+                val result = if (bind.size > 2) bind[2].toInt() and 0xFF else -1
+                diagnostic("Bind result=$result")
+            } catch (e: Exception) {
+                // Binding is not required for dial management on most firmware.
+                diagnostic("Bind skipped: ${e.message}")
+            }
+        }
+        return info
+    }
+
+    // ----------------------------------------------------------------- dials
+
+    suspend fun listDials(): List<TouchGuiProtocol.DialEntry> {
+        val raw = request(
+            characteristic = command(),
+            frame = TouchGuiProtocol.buildDialListRequest(),
+            command = TouchGuiProtocol.CMD_DIAL_LIST,
+            subCommand = TouchGuiProtocol.SUB_DIAL_LIST,
+            timeoutMs = 5_000,
+        )
+        return TouchGuiProtocol.parseDialList(raw, protocolVersion)
+    }
+
+    suspend fun applyDial(dialId: Int) {
+        request(
+            characteristic = command(),
+            frame = TouchGuiProtocol.buildApplyDial(dialId),
+            command = TouchGuiProtocol.CMD_DIAL,
+            subCommand = TouchGuiProtocol.SUB_DIAL_APPLY,
+            timeoutMs = 5_000,
+        )
+    }
+
+    suspend fun deleteDial(dialId: Int) {
+        val raw = request(
+            characteristic = command(),
+            frame = TouchGuiProtocol.buildInstallDial(
+                mode = TouchGuiProtocol.INSTALL_DELETE,
+                dialId = dialId,
+            ),
+            command = TouchGuiProtocol.CMD_DIAL,
+            subCommand = TouchGuiProtocol.SUB_DIAL_INSTALL,
+            timeoutMs = 5_000,
+        )
+        checkInstallStatus(raw, "delete")
+    }
+
+    /**
+     * Uploads a patched `.watch` file and finalises it with the install
+     * command. [onProgress] receives 0..100.
+     */
+    suspend fun uploadDial(file: ByteArray, onProgress: (Int) -> Unit = {}) {
+        require(protocolVersion > 0) { "call initialize() before uploading a dial" }
+
+        val start = request(
+            characteristic = command(),
+            frame = TouchGuiProtocol.buildInstallDial(
+                mode = TouchGuiProtocol.INSTALL_START,
+                dialId = 0,
+                dialType = TouchGuiProtocol.DIAL_TYPE_PHOTO,
+                fileLength = file.size,
+                protocolVersion = protocolVersion,
+            ),
+            command = TouchGuiProtocol.CMD_DIAL,
+            subCommand = TouchGuiProtocol.SUB_DIAL_INSTALL,
+            timeoutMs = 6_000,
+        )
+        checkInstallStatus(start, "start")
+        diagnostic("Dial transfer accepted (${file.size} bytes)")
+
+        request(
+            characteristic = file(),
+            frame = TouchGuiProtocol.buildFileStart(
+                TouchGuiProtocol.FILE_TYPE_DIAL,
+                file.size.toLong(),
+                "cfg_res.watch",
+            ),
+            command = TouchGuiProtocol.CMD_FILE,
+            subCommand = TouchGuiProtocol.SUB_FILE_START,
+            timeoutMs = 6_000,
+        )
+
+        val batchRaw = request(
+            characteristic = file(),
+            frame = TouchGuiProtocol.buildFileBatchRequest(),
+            command = TouchGuiProtocol.CMD_FILE,
+            subCommand = TouchGuiProtocol.SUB_FILE_BATCH,
+            timeoutMs = 6_000,
+        )
+        val batch = if (batchRaw.size > 2 && (batchRaw[2].toInt() and 0xFF) > 0) {
+            batchRaw[2].toInt() and 0xFF
+        } else {
+            DEFAULT_BATCH
+        }
+        diagnostic("Transferring in batches of $batch, chunk ${chunkSize}")
+
+        val checksum = transfer(file, batch, onProgress)
+
+        val end = request(
+            characteristic = file(),
+            frame = TouchGuiProtocol.buildFileEnd(checksum, TouchGuiProtocol.md5Hex(file)),
+            command = TouchGuiProtocol.CMD_FILE,
+            subCommand = TouchGuiProtocol.SUB_FILE_END,
+            timeoutMs = 10_000,
+        )
+        val endStatus = if (end.size > 2) end[2].toInt() and 0xFF else -1
+        if (endStatus != 0) throw IOException("file transfer rejected (status $endStatus)")
+
+        val finish = request(
+            characteristic = command(),
+            frame = TouchGuiProtocol.buildInstallDial(
+                mode = TouchGuiProtocol.INSTALL_FINISH,
+                dialId = 0,
+                dialType = TouchGuiProtocol.DIAL_TYPE_PHOTO,
+                fileLength = file.size,
+                protocolVersion = protocolVersion,
+            ),
+            command = TouchGuiProtocol.CMD_DIAL,
+            subCommand = TouchGuiProtocol.SUB_DIAL_INSTALL,
+            timeoutMs = 12_000,
+        )
+        checkInstallStatus(finish, "finish")
+        diagnostic("Dial installed")
+    }
+
+    private suspend fun transfer(file: ByteArray, batch: Int, onProgress: (Int) -> Unit): Int {
+        var sent = 0
+        var checksum = 0
+        val total = file.size
+
+        while (sent < total) {
+            var inBatch = 0
+            while (inBatch < batch && sent < total) {
+                val size = minOf(chunkSize, total - sent)
+                val chunk = file.copyOfRange(sent, sent + size)
+                writeRaw(file(), TouchGuiProtocol.buildFileData(chunk))
+                checksum += TouchGuiProtocol.checksum(chunk)
+                sent += size
+                inBatch++
+                onProgress((sent.toLong() * 100L / total).toInt())
+            }
+            if (sent >= total) break
+
+            // The watch acknowledges every batch; a few firmware revisions
+            // acknowledge every packet, so drain responses until the reported
+            // offset catches up with what we sent.
+            var sawResponse = false
+            var resume = false
+            while (!resume) {
+                val packet = awaitNotification(
+                    TouchGuiProtocol.CMD_FILE,
+                    TouchGuiProtocol.SUB_FILE_DATA,
+                    timeoutMs = 8_000,
+                    required = false,
+                ) ?: break
+                sawResponse = true
+                val response = TouchGuiProtocol.parseFileResponse(packet) ?: break
+                when (response.status) {
+                    126 -> return checksum // watch says the file is complete
+                    127 -> {
+                        sent = response.offset.coerceIn(0, total)
+                        checksum = TouchGuiProtocol.checksum(file, 0, sent)
+                        diagnostic("Watch requested resume at $sent")
+                        resume = true
+                    }
+                    0 -> {
+                        if (response.offset > sent) {
+                            throw IOException(
+                                "watch acknowledged ${response.offset} bytes but only $sent were sent",
+                            )
+                        }
+                        if (response.offset == sent) {
+                            if (response.checksum != checksum) {
+                                throw IOException(
+                                    "checksum mismatch (watch ${response.checksum}, app $checksum)",
+                                )
+                            }
+                            break
+                        }
+                        // An intermediate acknowledgement; keep reading.
+                    }
+                    else -> throw IOException("file transfer failed (status ${response.status})")
+                }
+            }
+            if (!sawResponse) {
+                diagnostic("No batch acknowledgement; continuing")
+            }
+        }
+        return checksum
+    }
+
+    // ---------------------------------------------------------------- writes
+
+    private fun command(): BluetoothGattCharacteristic =
+        commandChar ?: throw IOException("command channel is not ready")
+
+    private fun file(): BluetoothGattCharacteristic =
+        fileChar ?: throw IOException("file channel is not ready")
+
+    /**
+     * Writes a command frame and waits for the matching response packet.
+     * Unrelated queued notifications are discarded first.
+     */
+    private suspend fun request(
+        characteristic: BluetoothGattCharacteristic,
+        frame: ByteArray,
+        command: Int,
+        subCommand: Int,
+        timeoutMs: Long,
+    ): ByteArray {
+        writeMutex.withLock {
+            drainNotifications()
+            writeRawLocked(characteristic, frame)
+            return withTimeoutOrNull(timeoutMs) {
+                while (true) {
+                    val packet = notifications.receive()
+                    if (TouchGuiProtocol.matches(packet, command, subCommand)) {
+                        return@withTimeoutOrNull packet
+                    }
+                }
+            } ?: throw IOException(
+                "timed out waiting for " +
+                    "0x%02X/0x%02X".format(command, subCommand),
+            )
+        }
+    }
+
+    private suspend fun writeRaw(
+        characteristic: BluetoothGattCharacteristic,
+        frame: ByteArray,
+    ) {
+        writeMutex.withLock { writeRawLocked(characteristic, frame) }
+    }
+
+    private suspend fun writeRawLocked(
+        characteristic: BluetoothGattCharacteristic,
+        frame: ByteArray,
+    ) {
+        val client = gatt ?: throw IOException("not connected")
+        val deferred = CompletableDeferred<Boolean>()
+        pendingWrite = deferred
+
+        val withResponse =
+            characteristic.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE == 0
+        val queued = queueWrite(client, characteristic, frame, withResponse)
+        if (!queued) {
+            pendingWrite = null
+            throw IOException("BLE write was rejected")
+        }
+
+        val result = withTimeoutOrNull(1_500) { deferred.await() }
+        pendingWrite = null
+        when (result) {
+            false -> throw IOException("BLE write failed")
+            null -> delay(12) // No callback: pace the next write like the SDK.
+        }
+    }
+
+    private suspend fun awaitNotification(
+        command: Int,
+        subCommand: Int,
+        timeoutMs: Long,
+        required: Boolean = true,
+    ): ByteArray? {
+        val packet = withTimeoutOrNull(timeoutMs) {
+            while (true) {
+                val next = notifications.receive()
+                if (TouchGuiProtocol.matches(next, command, subCommand)) {
+                    return@withTimeoutOrNull next
+                }
+            }
+        }
+        if (packet == null && required) {
+            throw IOException("timed out waiting for 0x%02X/0x%02X".format(command, subCommand))
+        }
+        return packet
+    }
+
+    private fun drainNotifications() {
+        while (notifications.tryReceive().isSuccess) {
+            // Drop stale packets from an earlier command.
+        }
+    }
+
+    private fun checkInstallStatus(packet: ByteArray, stage: String) {
+        val status = if (packet.size > 2) packet[2].toInt() and 0xFF else -1
+        if (status != 1) throw IOException("$stage rejected (status $status)")
+    }
+
+    private fun queueWrite(
+        client: BluetoothGatt,
+        characteristic: BluetoothGattCharacteristic,
+        bytes: ByteArray,
+        withResponse: Boolean,
+    ): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val type = if (withResponse) {
+            BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+        } else {
+            BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+        }
+        client.writeCharacteristic(characteristic, bytes, type) == BluetoothStatusCodes.SUCCESS
+    } else {
+        @Suppress("DEPRECATION")
+        run {
+            characteristic.writeType = if (withResponse) {
+                BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            } else {
+                BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+            }
+            characteristic.value = bytes
+            client.writeCharacteristic(characteristic)
+        }
+    }
+
+    private suspend fun enableNotifications(characteristic: BluetoothGattCharacteristic): Boolean {
+        val client = gatt ?: return false
+        if (!client.setCharacteristicNotification(characteristic, true)) return false
+
+        val descriptor = characteristic.getDescriptor(CCCD) ?: return true
+        val deferred = CompletableDeferred<Boolean>()
+        pendingDescriptor = deferred
+        val queued = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            client.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) ==
+                BluetoothStatusCodes.SUCCESS
+        } else {
+            @Suppress("DEPRECATION")
+            run {
+                descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                client.writeDescriptor(descriptor)
+            }
+        }
+        if (!queued) {
+            pendingDescriptor = null
+            return false
+        }
+        val result = withTimeoutOrNull(2_000) { deferred.await() }
+        pendingDescriptor = null
+        return result ?: true
+    }
+
+    private fun diagnostic(line: String) {
+        onDiagnostic?.invoke(line)
+    }
+
+    private fun fail(message: String) {
+        _state.value = TransportState.Failed(message)
+        ready?.complete(Result.failure(IllegalStateException(message)))
+    }
+
+    // -------------------------------------------------------------- callback
+
+    private val callback = object : BluetoothGattCallback() {
+
+        @SuppressLint("MissingPermission")
+        override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+            if (this@TouchGuiTransport.gatt !== gatt) return
+
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                fail("GATT error $status")
+                return
+            }
+
+            when (newState) {
+                BluetoothProfile.STATE_CONNECTED -> {
+                    val started = try {
+                        gatt.discoverServices()
+                    } catch (e: SecurityException) {
+                        fail(e.message ?: "missing Bluetooth permission")
+                        return
+                    }
+                    if (!started) fail("service discovery could not start")
+                }
+
+                BluetoothProfile.STATE_DISCONNECTED -> {
+                    _state.value = TransportState.Disconnected(null)
+                    ready?.complete(Result.failure(IOException("disconnected")))
+                    notifications.close()
+                }
+            }
+        }
+
+        @SuppressLint("MissingPermission")
+        override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+            if (this@TouchGuiTransport.gatt !== gatt) return
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                fail("service discovery failed ($status)")
+                return
+            }
+
+            val services = gatt.services.orEmpty()
+            diagnostic("GATT: ${services.size} service(s)")
+            for (service in services) {
+                diagnostic("  svc ${shortUuid(service.uuid)}")
+                for (characteristic in service.characteristics) {
+                    diagnostic(
+                        "    chr ${shortUuid(characteristic.uuid)} " +
+                            "[${describeProperties(characteristic.properties)}]",
+                    )
+                }
+            }
+
+            val service27f0 = gatt.getService(SERVICE_27F0)
+            val service2760 = gatt.getService(SERVICE_2760)
+            val cmd = service27f0?.getCharacteristic(CHAR_27F1)
+            val file = service27f0?.getCharacteristic(CHAR_27F6)
+            if (cmd == null || file == null) {
+                fail("watch does not expose the TouchGUI channels")
+                return
+            }
+            commandChar = cmd
+            fileChar = file
+
+            val notifyChars = listOfNotNull(
+                service27f0?.getCharacteristic(CHAR_27F7),
+                service27f0?.getCharacteristic(CHAR_27F2),
+                service2760?.getCharacteristic(CHAR_2762),
+                service2760?.getCharacteristic(CHAR_2764),
+            )
+
+            scope.launch {
+                try {
+                    for (characteristic in notifyChars) {
+                        if (!enableNotifications(characteristic)) {
+                            diagnostic(
+                                "Could not enable notifications on " +
+                                    shortUuid(characteristic.uuid),
+                            )
+                        }
+                    }
+                    val mtuResult = CompletableDeferred<Int>()
+                    mtuDeferred = mtuResult
+                    if (!gatt.requestMtu(MAX_MTU)) {
+                        diagnostic("MTU request was rejected")
+                    }
+                    val negotiated = withTimeoutOrNull(2_000) { mtuResult.await() }
+                    if (negotiated != null) {
+                        mtu = negotiated
+                        diagnostic("MTU $negotiated")
+                    } else {
+                        diagnostic("Using the default MTU")
+                    }
+                    ready?.complete(Result.success(Unit))
+                } catch (e: Exception) {
+                    fail(e.message ?: "could not open the TouchGUI channels")
+                }
+            }
+        }
+
+        override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+            if (this@TouchGuiTransport.gatt !== gatt) return
+            this@TouchGuiTransport.mtu = mtu
+            mtuDeferred?.complete(mtu)
+        }
+
+        override fun onCharacteristicWrite(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            status: Int,
+        ) {
+            if (this@TouchGuiTransport.gatt !== gatt) return
+            pendingWrite?.complete(status == BluetoothGatt.GATT_SUCCESS)
+        }
+
+        override fun onDescriptorWrite(
+            gatt: BluetoothGatt,
+            descriptor: BluetoothGattDescriptor,
+            status: Int,
+        ) {
+            if (this@TouchGuiTransport.gatt !== gatt) return
+            if (descriptor.uuid == CCCD) {
+                pendingDescriptor?.complete(status == BluetoothGatt.GATT_SUCCESS)
+            }
+        }
+
+        override fun onCharacteristicChanged(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            value: ByteArray,
+        ) {
+            if (this@TouchGuiTransport.gatt !== gatt) return
+            notifications.trySend(value)
+        }
+
+        @Suppress("DEPRECATION")
+        override fun onCharacteristicChanged(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+        ) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                if (this@TouchGuiTransport.gatt !== gatt) return
+                characteristic.value?.let { notifications.trySend(it) }
+            }
+        }
+    }
+
+    private fun describeProperties(properties: Int): String = buildString {
+        if (properties and BluetoothGattCharacteristic.PROPERTY_READ != 0) append('R')
+        if (properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0) append('W')
+        if (properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0) append('w')
+        if (properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0) append('N')
+        if (properties and BluetoothGattCharacteristic.PROPERTY_INDICATE != 0) append('I')
+        if (isEmpty()) append('-')
+    }
+
+    private fun shortUuid(uuid: UUID): String {
+        val text = uuid.toString()
+        return if (text.startsWith("0000") && text.endsWith("-0000-1000-8000-00805f9b34fb")) {
+            "0x" + text.substring(4, 8)
+        } else {
+            text
+        }
+    }
+
+    companion object {
+        val SERVICE_27F0: UUID = uuid(0x27F0)
+        val SERVICE_2760: UUID = uuid(0x2760)
+        val CHAR_27F1: UUID = uuid(0x27F1)
+        val CHAR_27F2: UUID = uuid(0x27F2)
+        val CHAR_27F6: UUID = uuid(0x27F6)
+        val CHAR_27F7: UUID = uuid(0x27F7)
+        val CHAR_2761: UUID = uuid(0x2761)
+        val CHAR_2762: UUID = uuid(0x2762)
+        val CHAR_2763: UUID = uuid(0x2763)
+        val CHAR_2764: UUID = uuid(0x2764)
+        val CCCD: UUID = uuid(0x2902)
+
+        private const val MAX_MTU = 247
+        private const val DEFAULT_BATCH = 10
+
+        fun uuid(short: Int): UUID =
+            UUID.fromString(String.format("0000%04x-0000-1000-8000-00805f9b34fb", short))
+    }
+}

@@ -10,15 +10,29 @@
     <string name="unnamed_device">Unnamed device</string>
 
     <string name="custom_face">Custom watch face</string>
-    <string name="face_hint">Pick a photo, confirm your watch panel size, then upload. The photo is centre-cropped; hour, minute and second hands are drawn automatically.</string>
+    <string name="face_hint">Pick a photo, confirm your watch panel size, then upload. The photo is centre-cropped; hour, minute and second hands are drawn automatically. TouchGUI watches use the template flow below instead.</string>
     <string name="choose_image">Choose background image</string>
     <string name="preview_description">Selected background preview</string>
     <string name="width">Width</string>
     <string name="height">Height</string>
     <string name="pixel_type">Panel pixel format</string>
     <string name="build_upload">Build &amp; upload watch face</string>
+    <string name="upload_touch">Upload photo watch face</string>
     <string name="percent">%1$d%%</string>
     <string name="idle">Idle</string>
+
+    <string name="touch_title">TouchGUI watch (Wave Magma)</string>
+    <string name="touch_info">%1$d × %2$d panel · protocol %3$d</string>
+    <string name="touch_hint">This watch needs a template dial. OpenBoat patches your photo into the template and uploads it. Only use a template exported from your own watch or the vendor app.</string>
+    <string name="choose_template">Choose .watch template</string>
+    <string name="no_template">No template selected</string>
+    <string name="template_summary">%1$d × %2$d panel · main image %3$d × %4$d · %5$d image(s)</string>
+    <string name="template_failed">Could not read that .watch template</string>
+    <string name="choose_template_first">Choose a .watch template first</string>
+    <string name="touch_style">Time style</string>
+    <string name="touch_colour_hint">Text colour RRGGBB (optional)</string>
+    <string name="invalid_colour">Colour must be RRGGBB or AARRGGBB</string>
+    <string name="touch_handshake_failed">Connected, but the TouchGUI handshake failed</string>
 
     <string name="bluetooth_required">Bluetooth permissions are required to scan</string>
     <string name="enable_bluetooth">Please enable Bluetooth</string>
@@ -42,5 +56,14 @@
         <item>0 \u2013 RGB565 big-endian</item>
         <item>1 \u2013 RGBA / 20-byte header</item>
         <item>2 \u2013 RGB565 + alpha</item>
+    </string-array>
+
+    <string-array name="touch_style_labels">
+        <item>Keep template style</item>
+        <item>Style 1</item>
+        <item>Style 3</item>
+        <item>Style 4</item>
+        <item>Style 5</item>
+        <item>Style 7</item>
     </string-array>
 </resources>

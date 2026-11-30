@@ -6,6 +6,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -22,6 +25,7 @@ import com.google.android.material.button.MaterialButton
 import com.openboat.app.ble.ApexBleTransport
 import com.openboat.app.ble.BleScanner
 import com.openboat.app.ble.FoundDevice
+import com.openboat.app.ble.TouchGuiTransport
 import com.openboat.app.ble.TransportState
 import com.openboat.app.databinding.ActivityMainBinding
 import com.openboat.app.face.FaceComposer
@@ -29,13 +33,17 @@ import com.openboat.app.protocol.Crc16
 import com.openboat.app.protocol.DialBuilder
 import com.openboat.app.protocol.OtaResult
 import com.openboat.app.protocol.OtaSession
+import com.openboat.app.protocol.Rgb565
+import com.openboat.app.protocol.WatchTemplate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.zip.ZipInputStream
 import kotlin.math.max
 
 class MainActivity : AppCompatActivity() {
@@ -44,9 +52,13 @@ class MainActivity : AppCompatActivity() {
     private val scanner by lazy { BleScanner(this) }
 
     private var transport: ApexBleTransport? = null
+    private var touchTransport: TouchGuiTransport? = null
     private var selectedBitmap: Bitmap? = null
+    private var templateBytes: ByteArray? = null
     private var scanJob: Job? = null
     private var uploading = false
+    private var touchDevice = false
+    private var connected = false
 
     private val logBuilder = StringBuilder()
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
@@ -73,6 +85,12 @@ class MainActivity : AppCompatActivity() {
         if (uri != null) loadImage(uri)
     }
 
+    private val templateLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) loadTemplate(uri)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
@@ -90,6 +108,7 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnScan.setOnClickListener { ensurePermissionsThenScan() }
         binding.btnPickImage.setOnClickListener { imageLauncher.launch("image/*") }
+        binding.btnPickTemplate.setOnClickListener { templateLauncher.launch(arrayOf("*/*")) }
         binding.btnUpload.setOnClickListener { startUpload() }
         binding.btnCopyLog.setOnClickListener { copyLog() }
 
@@ -100,6 +119,8 @@ class MainActivity : AppCompatActivity() {
         scanJob?.cancel()
         transport?.close()
         transport = null
+        touchTransport?.close()
+        touchTransport = null
         selectedBitmap?.recycle()
         selectedBitmap = null
         super.onDestroy()
@@ -196,7 +217,41 @@ class MainActivity : AppCompatActivity() {
     private fun connectTo(found: FoundDevice) {
         if (uploading) return
 
+        closeConnections()
+        touchDevice = detectTouchGui(found)
+        binding.apexOptions.visibility = if (touchDevice) View.GONE else View.VISIBLE
+        binding.touchPanel.visibility = if (touchDevice) View.VISIBLE else View.GONE
+        binding.btnUpload.setText(if (touchDevice) R.string.upload_touch else R.string.build_upload)
+        log(
+            "Selected stack: " +
+                if (touchDevice) "TouchGUI" else "Apex/FitCloud Pro",
+        )
+        if (touchDevice) connectTouch(found) else connectApex(found)
+    }
+
+    private fun closeConnections() {
         transport?.close()
+        transport = null
+        touchTransport?.close()
+        touchTransport = null
+        connected = false
+        binding.btnUpload.isEnabled = false
+    }
+
+    /**
+     * TouchGUI watches advertise `0x27f0` (and often `0x2760`) and use the
+     * `0x4241` ("BA") manufacturer id. Older TouchElx models may only expose
+     * the name.
+     */
+    private fun detectTouchGui(found: FoundDevice): Boolean {
+        val services = found.advertisedServices.map { it.lowercase(Locale.US) }
+        return services.any { it.endsWith("000027f0-0000-1000-8000-00805f9b34fb") } ||
+            services.any { it.endsWith("00002760-0000-1000-8000-00805f9b34fb") } ||
+            found.manufacturerIds.contains(0x4241) ||
+            found.name?.contains("MAGMA", ignoreCase = true) == true
+    }
+
+    private fun connectApex(found: FoundDevice) {
         val connection = ApexBleTransport(this)
         transport = connection
         connection.onDiagnostic = { line -> runOnUiThread { log(line) } }
@@ -205,7 +260,7 @@ class MainActivity : AppCompatActivity() {
         log("Connecting to ${found.name ?: found.address} (${found.address})")
 
         lifecycleScope.launch {
-            val connected = withContext(Dispatchers.IO) {
+            val ok = withContext(Dispatchers.IO) {
                 connection.connect(found.result.device)
             }
 
@@ -214,7 +269,8 @@ class MainActivity : AppCompatActivity() {
                 return@launch
             }
 
-            if (connected) {
+            if (ok) {
+                connected = true
                 binding.txtStatus.text =
                     getString(R.string.connected_to, found.name ?: found.address)
                 binding.btnUpload.isEnabled = true
@@ -227,6 +283,83 @@ class MainActivity : AppCompatActivity() {
                 log(getString(R.string.connect_failed_hint))
                 if (transport === connection) transport = null
                 connection.close()
+            }
+        }
+    }
+
+    private fun connectTouch(found: FoundDevice) {
+        val connection = TouchGuiTransport(this)
+        touchTransport = connection
+        connection.onDiagnostic = { line -> runOnUiThread { log(line) } }
+        binding.txtStatus.text = getString(R.string.connecting)
+        binding.btnUpload.isEnabled = false
+        log("Connecting to ${found.name ?: found.address} (${found.address})")
+
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                connection.connect(found.result.device)
+            }
+
+            if (isFinishing || isDestroyed) {
+                connection.close()
+                return@launch
+            }
+
+            if (!ok) {
+                binding.txtStatus.text = getString(R.string.not_connected)
+                val reason = (connection.state.value as? TransportState.Failed)?.message
+                    ?: "unknown error"
+                log("Connection failed: $reason")
+                log(getString(R.string.connect_failed_hint))
+                if (touchTransport === connection) touchTransport = null
+                connection.close()
+                return@launch
+            }
+
+            connected = true
+            binding.txtStatus.text =
+                getString(R.string.connected_to, found.name ?: found.address)
+            binding.btnUpload.isEnabled = true
+            log("Connected; running TouchGUI handshake")
+
+            val info = try {
+                withContext(Dispatchers.IO) { connection.initialize() }
+            } catch (e: Exception) {
+                log("Handshake failed: ${e.message ?: e.javaClass.simpleName}")
+                toast(getString(R.string.touch_handshake_failed))
+                connection.close()
+                if (touchTransport === connection) touchTransport = null
+                connected = false
+                binding.btnUpload.isEnabled = false
+                return@launch
+            }
+
+            if (isFinishing || isDestroyed) return@launch
+
+            binding.touchPanel.visibility = View.VISIBLE
+            binding.txtTouchInfo.text = getString(
+                R.string.touch_info,
+                info.screenWidth,
+                info.screenHeight,
+                info.protocolVersion,
+            )
+            log(
+                "Watch: id=${info.id}, platform=${info.platform}, " +
+                    "protocol=${info.protocolVersion}, " +
+                    "${info.screenWidth}x${info.screenHeight}",
+            )
+
+            try {
+                val dials = withContext(Dispatchers.IO) { connection.listDials() }
+                log(
+                    "Installed dials: " + if (dials.isEmpty()) {
+                        "none"
+                    } else {
+                        dials.joinToString { "0x%08X(flag %d)".format(it.id, it.flag) }
+                    },
+                )
+            } catch (e: Exception) {
+                log("Dial list unavailable: ${e.message ?: e.javaClass.simpleName}")
             }
         }
     }
@@ -273,11 +406,73 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ---------------------------------------------------------------- template
+
+    private fun loadTemplate(uri: Uri) {
+        lifecycleScope.launch {
+            val loaded = try {
+                withContext(Dispatchers.IO) { readTemplate(uri) }
+            } catch (e: Exception) {
+                log("Template failed: ${e.message ?: e.javaClass.simpleName}")
+                null
+            }
+
+            if (loaded == null) {
+                toast(getString(R.string.template_failed))
+                return@launch
+            }
+
+            templateBytes = loaded.first
+            val template = loaded.second
+            binding.txtTemplate.text = getString(
+                R.string.template_summary,
+                template.screenWidth,
+                template.screenHeight,
+                template.mainImage.width,
+                template.mainImage.height,
+                template.images.size,
+            )
+            log(
+                "Template loaded: ${template.screenWidth}x${template.screenHeight}, " +
+                    "${template.images.size} image(s), ${loaded.first.size} bytes, " +
+                    "style ${template.style}",
+            )
+        }
+    }
+
+    private fun readTemplate(uri: Uri): Pair<ByteArray, WatchTemplate>? {
+        val raw = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+        val watch = extractWatchFile(raw) ?: raw
+        val parsed = WatchTemplate.parse(watch)
+        return watch to parsed
+    }
+
+    /** Accepts a `.watch` file or a boAt-style ZIP containing `cfg_res.watch`. */
+    private fun extractWatchFile(raw: ByteArray): ByteArray? {
+        if (raw.size < 4 || raw[0] != 'P'.code.toByte() || raw[1] != 'K'.code.toByte()) {
+            return null
+        }
+        ZipInputStream(ByteArrayInputStream(raw)).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (entry.isDirectory) continue
+                val name = entry.name.lowercase(Locale.US)
+                if (name.endsWith("cfg_res.watch") || name.endsWith(".watch")) {
+                    return zip.readBytes()
+                }
+            }
+        }
+        return null
+    }
+
     // ----------------------------------------------------------------- upload
 
     private fun startUpload() {
         if (uploading) return
+        if (touchDevice) startTouchUpload() else startApexUpload()
+    }
 
+    private fun startApexUpload() {
         val connection = transport
         if (connection == null || connection.state.value !is TransportState.Connected) {
             toast(getString(R.string.connect_first))
@@ -297,14 +492,7 @@ class MainActivity : AppCompatActivity() {
         val pixelType = binding.spPixelType.selectedItemPosition.coerceIn(0, 2)
         savePrefs(width, height, pixelType)
 
-        uploading = true
-        binding.btnScan.isEnabled = false
-        binding.btnPickImage.isEnabled = false
-        binding.btnUpload.isEnabled = false
-        binding.progress.visibility = View.VISIBLE
-        binding.progress.progress = 0
-        binding.txtProgress.visibility = View.VISIBLE
-        binding.txtProgress.text = getString(R.string.percent, 0)
+        beginUpload()
         log("Building ${width}x${height} face (pixelType $pixelType)")
 
         lifecycleScope.launch {
@@ -356,7 +544,7 @@ class MainActivity : AppCompatActivity() {
                     log("Upload complete")
                     toast(getString(R.string.upload_success))
                     uploading = false
-                    restoreButtons(connection)
+                    restoreButtons()
                 }
 
                 is OtaResult.Rejected -> {
@@ -370,19 +558,182 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * TouchGUI path: patch the user-supplied `.watch` template in place and
+     * upload it as `cfg_res.watch` (type 19).
+     */
+    private fun startTouchUpload() {
+        val connection = touchTransport
+        if (connection == null || !connected) {
+            toast(getString(R.string.connect_first))
+            return
+        }
+        val source = selectedBitmap ?: run {
+            toast(getString(R.string.choose_first))
+            return
+        }
+        val rawTemplate = templateBytes ?: run {
+            toast(getString(R.string.choose_template_first))
+            return
+        }
+        val template = try {
+            WatchTemplate.parse(rawTemplate)
+        } catch (e: Exception) {
+            toast(getString(R.string.template_failed))
+            log("Template parse failed: ${e.message}")
+            return
+        }
+        val style = selectedStyle(template)
+        val color = try {
+            parseColor(binding.edtTouchColor.text.toString())
+        } catch (e: Exception) {
+            toast(getString(R.string.invalid_colour))
+            return
+        }
+
+        beginUpload()
+        log(
+            "Patching template: main ${template.mainImage.width}x" +
+                "${template.mainImage.height}, style=${style ?: "keep"}",
+        )
+
+        lifecycleScope.launch {
+            val patched = try {
+                withContext(Dispatchers.IO) {
+                    val mainBitmap = scaleCover(
+                        source,
+                        template.mainImage.width,
+                        template.mainImage.height,
+                    )
+                    val mainPixels = IntArray(mainBitmap.width * mainBitmap.height)
+                    mainBitmap.getPixels(
+                        mainPixels, 0, mainBitmap.width, 0, 0,
+                        mainBitmap.width, mainBitmap.height,
+                    )
+                    mainBitmap.recycle()
+                    val mainRgb = Rgb565.encode(
+                        mainPixels,
+                        template.mainImage.width,
+                        template.mainImage.height,
+                    )
+
+                    var previewRgb: ByteArray? = null
+                    template.previewImage?.let { preview ->
+                        val previewBitmap = scaleCover(source, preview.width, preview.height)
+                        val previewPixels = IntArray(previewBitmap.width * previewBitmap.height)
+                        previewBitmap.getPixels(
+                            previewPixels, 0, previewBitmap.width, 0, 0,
+                            previewBitmap.width, previewBitmap.height,
+                        )
+                        previewBitmap.recycle()
+                        previewRgb = Rgb565.encode(previewPixels, preview.width, preview.height)
+                    }
+
+                    template.patch(mainRgb, previewRgb, style, color)
+                }
+            } catch (e: Exception) {
+                finishUpload(getString(R.string.build_failed, e.message ?: e.javaClass.simpleName))
+                return@launch
+            }
+
+            log("Patched template: ${patched.size} bytes")
+
+            val error = try {
+                withContext(Dispatchers.IO) {
+                    connection.uploadDial(patched) { percent ->
+                        runOnUiThread {
+                            binding.progress.progress = percent
+                            binding.txtProgress.text = getString(R.string.percent, percent)
+                        }
+                    }
+                }
+                null
+            } catch (e: Exception) {
+                e
+            }
+
+            if (isFinishing || isDestroyed) return@launch
+
+            if (error == null) {
+                binding.progress.progress = 100
+                binding.txtProgress.text = getString(R.string.percent, 100)
+                log("Dial installed")
+                toast(getString(R.string.upload_success))
+                uploading = false
+                restoreButtons()
+            } else {
+                finishUpload(
+                    getString(
+                        R.string.upload_failed,
+                        error.message ?: error.javaClass.simpleName,
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun selectedStyle(template: WatchTemplate): Int? {
+        val index = binding.spTouchStyle.selectedItemPosition
+        if (index <= 0) return null
+        return TOUCH_STYLES.getOrNull(index - 1) ?: template.style
+    }
+
+    /** Parses `RRGGBB` or `AARRGGBB`; blank means "keep the template colour". */
+    private fun parseColor(text: String): Int? {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return null
+        var hex = trimmed.removePrefix("#")
+        if (hex.length == 6) hex = "00$hex"
+        require(hex.length == 8 && hex.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) {
+            "expected RRGGBB or AARRGGBB"
+        }
+        return hex.toLong(16).toInt()
+    }
+
+    private fun scaleCover(source: Bitmap, width: Int, height: Int): Bitmap {
+        val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val scale = max(width.toFloat() / source.width, height.toFloat() / source.height)
+        val drawWidth = source.width * scale
+        val drawHeight = source.height * scale
+        val left = (width - drawWidth) / 2f
+        val top = (height - drawHeight) / 2f
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        canvas.drawBitmap(
+            source,
+            null,
+            RectF(left, top, left + drawWidth, top + drawHeight),
+            paint,
+        )
+        return out
+    }
+
+    private fun beginUpload() {
+        uploading = true
+        binding.btnScan.isEnabled = false
+        binding.btnPickImage.isEnabled = false
+        binding.btnPickTemplate.isEnabled = false
+        binding.btnUpload.isEnabled = false
+        binding.progress.visibility = View.VISIBLE
+        binding.progress.progress = 0
+        binding.txtProgress.visibility = View.VISIBLE
+        binding.txtProgress.text = getString(R.string.percent, 0)
+    }
+
     private fun finishUpload(message: String) {
         log(message)
         toast(message)
         uploading = false
         binding.progress.visibility = View.GONE
         binding.txtProgress.visibility = View.GONE
-        transport?.let { restoreButtons(it) }
+        restoreButtons()
     }
 
-    private fun restoreButtons(connection: ApexBleTransport) {
+    private fun restoreButtons() {
         binding.btnScan.isEnabled = true
         binding.btnPickImage.isEnabled = true
-        binding.btnUpload.isEnabled = connection.state.value is TransportState.Connected
+        binding.btnPickTemplate.isEnabled = true
+        binding.btnUpload.isEnabled = connected
     }
 
     // ------------------------------------------------------------- preferences
@@ -492,5 +843,6 @@ class MainActivity : AppCompatActivity() {
         const val SCAN_TIMEOUT_MS = 12_000L
         const val MAX_SOURCE_SIDE = 2048
         const val MAX_LOG_CHARS = 20_000
+        val TOUCH_STYLES = intArrayOf(1, 3, 4, 5, 7)
     }
 }
