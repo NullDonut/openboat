@@ -1,28 +1,31 @@
 # OpenBoat
 
-An independent, open-source companion for **boAt / FitCloud Pro** smartwatches
-(Lunar, Ultima, Wave, TouchElx — the `com.apex.bluetooth` "EastApex" stack).
+An independent, open-source companion for **boAt smartwatches**. Two protocol
+families are supported and detected automatically:
+
+* **Apex / FitCloud Pro** (Lunar, Ultima, older Wave — the
+  `com.apex.bluetooth` "EastApex" stack), using the `user_wf` OTA dial format.
+* **TouchGUI / TouchElx** (Wave Magma and related models — the
+  `com.touchgui.sdk` stack), using the `.watch` template format.
 
 Version 0.1 focuses on the two things you need first:
 
 * **Scan and connect** to a watch over BLE.
-* **Build and upload a custom watch face** from your own photo, with generated
-  hour, minute and second hands.
+* **Upload a custom watch face** built from your own photo.
 
-The wire format and the custom-dial `.bin` layout were recovered by static
-reverse engineering of the vendor app and are documented in
-[`docs/PROTOCOL-APEX.md`](docs/PROTOCOL-APEX.md). No proprietary code is
-included; everything here is an independent implementation of the on-air
-format.
+The wire formats were recovered by static reverse engineering of the vendor app.
+No proprietary code or vendor watch-face templates are included; everything here
+is an independent implementation of the on-air format.
 
 ## Status
 
-* Protocol layer (`app/src/main/java/com/openboat/app/protocol`) is pure JVM
+* Protocol layers (`app/src/main/java/com/openboat/app/protocol`) are pure JVM
   and covered by unit tests.
-* Android layer implements scanning, GATT connection and the `user_wf` OTA
-  upload.
-* **Not yet verified against physical hardware.** Watch-specific values (panel
-  size, pixel format, hand geometry) are entered manually in v0.1.
+* Android layer implements scanning, GATT connection, the Apex `user_wf` OTA
+  upload, and the TouchGUI handshake/dial/file-transfer upload.
+* **Not yet verified against physical hardware.** The Apex panel size and pixel
+  format are entered manually; see [docs/PROTOCOL-APEX.md](docs/PROTOCOL-APEX.md)
+  and [docs/PROTOCOL-TOUCHGUI.md](docs/PROTOCOL-TOUCHGUI.md).
 
 ## Building
 
@@ -39,11 +42,16 @@ gradle :app:testDebugUnitTest :app:assembleDebug
 
 1. Install the debug APK from the latest Actions run.
 2. Tap **Scan for watches**, grant Bluetooth permissions and wait ~12 s.
-3. Pick your watch from the list.
-4. Choose a photo, set the panel size and pixel format, then tap
-   **Build & upload watch face**.
+3. Pick your watch from the list. OpenBoat detects the stack from the
+   advertised services/manufacturer data.
+4. **Apex watches:** choose a photo, set the panel size and pixel format, then
+   tap **Build & upload watch face**.
+5. **TouchGUI watches (Wave Magma):** choose a photo, import a `.watch`
+   template exported from your own watch or the vendor app (or a ZIP containing
+   `cfg_res.watch`), then tap **Upload photo watch face**. OpenBoat patches your
+   photo into the template and uploads it.
 
-### Finding the right panel settings
+### Apex panel settings
 
 The panel size and pixel format differ per model. The three formats follow the
 vendor SDK:
@@ -57,15 +65,23 @@ vendor SDK:
 If a face uploads but displays wrongly, try the other formats. The app remembers
 the last used values.
 
+### TouchGUI templates
+
+The vendor's `.watch` files are copyrighted, so OpenBoat does not ship any.
+Import one from your own device (for example `cfg_res.watch` from a dial export
+or a boAt watch-face bundle) and it will be reused for every photo. The parser
+is documented in [docs/PROTOCOL-TOUCHGUI.md](docs/PROTOCOL-TOUCHGUI.md).
+
 ## Layout
 
 ```
 app/src/main/java/com/openboat/app/
-  protocol/   frame codec, CRC, protobuf, dial builder, OTA state machine
-  ble/        GATT transport and BLE scanner
+  protocol/   frame codecs, CRC, Apex dial builder, TouchGUI protocol, .watch patcher
+  ble/        GATT transports (Apex OTA + TouchGUI) and BLE scanner
   face/       photo -> background/hand layers
   MainActivity.kt
-docs/PROTOCOL-APEX.md   recovered protocol notes
+docs/PROTOCOL-APEX.md       Apex / user_wf notes
+docs/PROTOCOL-TOUCHGUI.md   TouchGUI / .watch notes
 ```
 
 ## Disclaimer
