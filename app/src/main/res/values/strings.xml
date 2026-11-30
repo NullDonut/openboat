@@ -7,6 +7,7 @@
     <string name="not_connected">Not connected</string>
     <string name="scan_done">%1$d watch(es) found</string>
     <string name="connected_to">Connected to %1$s</string>
+    <string name="unnamed_device">Unnamed device</string>
 
     <string name="custom_face">Custom watch face</string>
     <string name="face_hint">Pick a photo, confirm your watch panel size, then upload. The photo is centre-cropped; hour, minute and second hands are drawn automatically.</string>
@@ -21,10 +22,11 @@
 
     <string name="bluetooth_required">Bluetooth permissions are required to scan</string>
     <string name="enable_bluetooth">Please enable Bluetooth</string>
-    <string name="no_watches">No named watches found. Try again.</string>
+    <string name="no_watches">No watches found. Try again.</string>
     <string name="scanning">Scanning\u2026</string>
     <string name="connecting">Connecting\u2026</string>
     <string name="connect_first">Connect to a watch first</string>
+    <string name="connect_failed_hint">Tip: force-stop the boAt app so it releases the watch, then retry. Tap \u201CCopy log\u201D to share the GATT dump.</string>
     <string name="choose_first">Choose a background image first</string>
     <string name="image_failed">Could not load that image</string>
     <string name="invalid_size">Width and height must be between 32 and 1023 pixels</string>
@@ -32,6 +34,9 @@
     <string name="upload_rejected">The watch rejected the face (%1$s)</string>
     <string name="upload_failed">Upload failed: %1$s</string>
     <string name="build_failed">Could not build the watch face: %1$s</string>
+    <string name="copy_log">Copy log</string>
+    <string name="copied_log">Log copied to clipboard</string>
+    <string name="copy_failed">Could not copy the log</string>
 
     <string-array name="pixel_type_labels">
         <item>0 \u2013 RGB565 big-endian</item>

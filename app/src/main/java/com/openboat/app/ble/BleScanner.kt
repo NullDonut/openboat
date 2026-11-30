@@ -15,6 +15,8 @@ data class FoundDevice(
     val address: String,
     val rssi: Int,
     val result: ScanResult,
+    val advertisedServices: List<String>,
+    val manufacturerIds: List<Int>,
 )
 
 /**
@@ -50,7 +52,24 @@ class BleScanner(private val context: Context) {
                 } catch (_: SecurityException) {
                     null
                 }
-                val item = FoundDevice(name, device.address, result.rssi, result)
+                val record = result.scanRecord
+                val advertised = record?.serviceUuids
+                    ?.mapNotNull { it?.uuid?.toString() }
+                    ?.distinct()
+                    ?: emptyList()
+                val manufacturerIds = record?.manufacturerSpecificData
+                    ?.let { data ->
+                        (0 until data.size()).map { data.keyAt(it) }
+                    }
+                    ?: emptyList()
+                val item = FoundDevice(
+                    name = name,
+                    address = device.address,
+                    rssi = result.rssi,
+                    result = result,
+                    advertisedServices = advertised,
+                    manufacturerIds = manufacturerIds,
+                )
                 val isNew = synchronized(lock) {
                     val previous = found[device.address]
                     if (previous == null || result.rssi > previous.rssi) {

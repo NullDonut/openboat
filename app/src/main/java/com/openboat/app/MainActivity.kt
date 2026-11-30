@@ -91,6 +91,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnScan.setOnClickListener { ensurePermissionsThenScan() }
         binding.btnPickImage.setOnClickListener { imageLauncher.launch("image/*") }
         binding.btnUpload.setOnClickListener { startUpload() }
+        binding.btnCopyLog.setOnClickListener { copyLog() }
 
         log("OpenBoat ready")
     }
@@ -136,7 +137,7 @@ class MainActivity : AppCompatActivity() {
         scanJob = lifecycleScope.launch {
             val results = try {
                 scanner.scan(SCAN_TIMEOUT_MS) { found ->
-                    if (!found.name.isNullOrBlank()) {
+                    if (isRelevant(found)) {
                         runOnUiThread { addDeviceButton(found) }
                     }
                 }
@@ -146,27 +147,42 @@ class MainActivity : AppCompatActivity() {
 
             if (isFinishing || isDestroyed) return@launch
 
-            val named = results.filter { !it.name.isNullOrBlank() }
+            val visible = results.filter { isRelevant(it) }
             binding.deviceList.removeAllViews()
-            named.forEach { addDeviceButton(it) }
-            binding.txtStatus.text = if (named.isEmpty()) {
+            visible.forEach { addDeviceButton(it) }
+            binding.txtStatus.text = if (visible.isEmpty()) {
                 getString(R.string.no_watches)
             } else {
-                getString(R.string.scan_done, named.size)
+                getString(R.string.scan_done, visible.size)
             }
         }
     }
 
+    /**
+     * Keeps the scan list useful: named devices, plus anything advertising a
+     * service or manufacturer data (a watch without a name still shows up).
+     */
+    private fun isRelevant(found: FoundDevice): Boolean =
+        !found.name.isNullOrBlank() ||
+            found.manufacturerIds.isNotEmpty() ||
+            found.advertisedServices.isNotEmpty()
+
     private fun addDeviceButton(found: FoundDevice) {
+        val label = found.name ?: getString(R.string.unnamed_device)
         val button = MaterialButton(
             this,
             null,
             com.google.android.material.R.attr.materialButtonOutlinedStyle,
         )
-        button.text = "${found.name}\n${found.address} \u00B7 ${found.rssi} dBm"
+        button.text = "$label\n${found.address} \u00B7 ${found.rssi} dBm" +
+            describeAdvertisement(found)
         button.isAllCaps = false
         button.gravity = Gravity.START or Gravity.CENTER_VERTICAL
-        button.setOnClickListener { connectTo(found) }
+        button.setOnClickListener {
+            log("Selected $label (${found.address})")
+            log(describeAdvertisement(found).trim().ifEmpty { "No advertised services" })
+            connectTo(found)
+        }
 
         val params = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -183,9 +199,10 @@ class MainActivity : AppCompatActivity() {
         transport?.close()
         val connection = ApexBleTransport(this)
         transport = connection
+        connection.onDiagnostic = { line -> runOnUiThread { log(line) } }
         binding.txtStatus.text = getString(R.string.connecting)
         binding.btnUpload.isEnabled = false
-        log("Connecting to ${found.name} (${found.address})")
+        log("Connecting to ${found.name ?: found.address} (${found.address})")
 
         lifecycleScope.launch {
             val connected = withContext(Dispatchers.IO) {
@@ -207,6 +224,7 @@ class MainActivity : AppCompatActivity() {
                 val reason = (connection.state.value as? TransportState.Failed)?.message
                     ?: "unknown error"
                 log("Connection failed: $reason")
+                log(getString(R.string.connect_failed_hint))
                 if (transport === connection) transport = null
                 connection.close()
             }
@@ -427,6 +445,44 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    /**
+     * Summarises what a scan record advertised. The watch may list its GATT
+     * services here even before we connect, which helps identify the stack
+     * when a connection later fails to expose 0x9900.
+     */
+    private fun describeAdvertisement(found: FoundDevice): String {
+        val builder = StringBuilder()
+        if (found.advertisedServices.isNotEmpty()) {
+            builder.append("\nadv: ")
+            builder.append(found.advertisedServices.joinToString(", ") { shortUuid(it) })
+        }
+        if (found.manufacturerIds.isNotEmpty()) {
+            builder.append("\nmfr: ")
+            builder.append(found.manufacturerIds.joinToString(", ") { "0x%04X".format(it) })
+        }
+        return builder.toString()
+    }
+
+    private fun shortUuid(uuid: String): String {
+        val lower = uuid.lowercase(Locale.US)
+        if (lower.length == 36 && lower.startsWith("0000") && lower.endsWith("-0000-1000-8000-00805f9b34fb")) {
+            return "0x" + lower.substring(4, 8)
+        }
+        return lower
+    }
+
+    private fun copyLog() {
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        if (clipboard == null) {
+            toast(getString(R.string.copy_failed))
+            return
+        }
+        clipboard.setPrimaryClip(
+            android.content.ClipData.newPlainText("OpenBoat log", logBuilder.toString()),
+        )
+        toast(getString(R.string.copied_log))
+    }
 
     private companion object {
         const val PREFS = "openboat"

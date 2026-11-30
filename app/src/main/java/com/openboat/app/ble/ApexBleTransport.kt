@@ -59,6 +59,12 @@ class ApexBleTransport(private val context: Context) : OtaTransport {
     private val _state = MutableStateFlow<TransportState>(TransportState.Connecting)
     val state: StateFlow<TransportState> = _state.asStateFlow()
 
+    /** Optional sink for human-readable GATT diagnostics (called off the UI thread). */
+    @Volatile
+    var onDiagnostic: ((String) -> Unit)? = null
+
+    private var refreshAttempted = false
+
     @Volatile
     private var gatt: BluetoothGatt? = null
 
@@ -262,6 +268,63 @@ class ApexBleTransport(private val context: Context) : OtaTransport {
         }
     }
 
+    private fun diagnostic(line: String) {
+        onDiagnostic?.invoke(line)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun dumpGatt(gatt: BluetoothGatt) {
+        val services = gatt.services ?: emptyList()
+        diagnostic("GATT: ${services.size} service(s)")
+        for (service in services) {
+            diagnostic("  svc ${shortUuid(service.uuid)}")
+            for (characteristic in service.characteristics) {
+                diagnostic(
+                    "    chr ${shortUuid(characteristic.uuid)} " +
+                        "[${describeProperties(characteristic.properties)}]",
+                )
+            }
+        }
+    }
+
+    /**
+     * Android caches GATT services across connections. If 0x9900 was not in
+     * the cache (for example because another app connected first), try the
+     * hidden cache-clear once and rediscover.
+     */
+    private fun retryAfterCacheRefresh(gatt: BluetoothGatt): Boolean {
+        if (refreshAttempted) return false
+        refreshAttempted = true
+        val refreshed = try {
+            val method = BluetoothGatt::class.java.getDeclaredMethod("refresh")
+            method.isAccessible = true
+            method.invoke(gatt) as? Boolean ?: false
+        } catch (_: Throwable) {
+            false
+        }
+        diagnostic("BluetoothGatt.refresh() -> $refreshed")
+        if (!refreshed) return false
+
+        scope.launch {
+            delay(900)
+            try {
+                gatt.discoverServices()
+            } catch (_: Exception) {
+                // The retry path already reports failure via onServicesDiscovered.
+            }
+        }
+        return true
+    }
+
+    private fun describeProperties(properties: Int): String = buildString {
+        if (properties and BluetoothGattCharacteristic.PROPERTY_READ != 0) append('R')
+        if (properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0) append('W')
+        if (properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0) append('w')
+        if (properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0) append('N')
+        if (properties and BluetoothGattCharacteristic.PROPERTY_INDICATE != 0) append('I')
+        if (isEmpty()) append('-')
+    }
+
     private fun fail(message: String) {
         _state.value = TransportState.Failed(message)
         ready?.complete(Result.failure(IllegalStateException(message)))
@@ -310,7 +373,15 @@ class ApexBleTransport(private val context: Context) : OtaTransport {
             val service = gatt.getService(OTA_SERVICE)
             val control = service?.getCharacteristic(OTA_CONTROL)
             val data = service?.getCharacteristic(OTA_DATA)
+
+            dumpGatt(gatt)
+
             if (service == null || control == null || data == null) {
+                diagnostic("OTA service 0x9900 is missing")
+                if (retryAfterCacheRefresh(gatt)) {
+                    diagnostic("Refreshing the GATT cache and retrying discovery\u2026")
+                    return
+                }
                 fail("watch does not expose the OTA service")
                 return
             }
