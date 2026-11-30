@@ -46,10 +46,11 @@ gradle :app:testDebugUnitTest :app:assembleDebug
    advertised services/manufacturer data.
 4. **Apex watches:** choose a photo, set the panel size and pixel format, then
    tap **Build & upload watch face**.
-5. **TouchGUI watches (Wave Magma):** choose a photo, import a `.watch`
-   template exported from your own watch or the vendor app (or a ZIP containing
-   `cfg_res.watch`), then tap **Upload photo watch face**. OpenBoat patches your
-   photo into the template and uploads it.
+5. **TouchGUI watches (Wave Magma):** choose a photo, then either import a
+   `.watch` template or tap **Use template from boAt app** to read a matching
+   template out of your own boAt Wearables installation. Finish with **Upload
+   photo watch face**; OpenBoat patches your photo into the template and
+   uploads it.
 
 ### Apex panel settings
 
@@ -67,10 +68,20 @@ the last used values.
 
 ### TouchGUI templates
 
-The vendor's `.watch` files are copyrighted, so OpenBoat does not ship any.
-Import one from your own device (for example `cfg_res.watch` from a dial export
-or a boAt watch-face bundle) and it will be reused for every photo. The parser
-is documented in [docs/PROTOCOL-TOUCHGUI.md](docs/PROTOCOL-TOUCHGUI.md).
+TouchGUI photo dials are built by patching a vendor template, and the vendor's
+`.watch` files are copyrighted, so OpenBoat does not ship any. Two ways to get
+one:
+
+* Tap **Use template from boAt app** while connected. OpenBoat opens your
+  installed boAt Wearables APK, reads `assets/touchwatchface/config.json`,
+  selects the project for your watch (`k622b` for the Wave Magma / Wave Call 2
+  Plus, `k602l` for the Storm Connect Plus / Xtend Call Plus) and extracts the
+  `.watch` from it. The file stays in memory and is never uploaded or shared.
+* Or **Choose .watch template** and pick a `.watch` file (or a ZIP containing
+  one) you already have.
+
+The template is reused for every photo. The parser is documented in
+[docs/PROTOCOL-TOUCHGUI.md](docs/PROTOCOL-TOUCHGUI.md).
 
 ## Layout
 
@@ -78,6 +89,7 @@ is documented in [docs/PROTOCOL-TOUCHGUI.md](docs/PROTOCOL-TOUCHGUI.md).
 app/src/main/java/com/openboat/app/
   protocol/   frame codecs, CRC, Apex dial builder, TouchGUI protocol, .watch patcher
   ble/        GATT transports (Apex OTA + TouchGUI) and BLE scanner
+  template/   reads a vendor template from the installed boAt app
   face/       photo -> background/hand layers
   MainActivity.kt
 docs/PROTOCOL-APEX.md       Apex / user_wf notes

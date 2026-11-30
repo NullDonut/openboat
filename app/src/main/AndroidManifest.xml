@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Lets OpenBoat read a template from the user's own boAt Wearables
+         installation (Android 11+ package visibility). -->
+    <queries>
+        <package android:name="com.coveiot.android.boat" />
+    </queries>
+
     <uses-feature
         android:name="android.hardware.bluetooth_le"
         android:required="true" />

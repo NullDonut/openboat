@@ -25,6 +25,9 @@
     <string name="touch_info">%1$d × %2$d panel · protocol %3$d</string>
     <string name="touch_hint">This watch needs a template dial. OpenBoat patches your photo into the template and uploads it. Only use a template exported from your own watch or the vendor app.</string>
     <string name="choose_template">Choose .watch template</string>
+    <string name="import_from_boat">Use template from boAt app</string>
+    <string name="boat_not_installed">boAt Wearables is not installed on this phone</string>
+    <string name="boat_template_failed">Could not find a compatible template in the boAt app</string>
     <string name="no_template">No template selected</string>
     <string name="template_summary">%1$d × %2$d panel · main image %3$d × %4$d · %5$d image(s)</string>
     <string name="template_failed">Could not read that .watch template</string>

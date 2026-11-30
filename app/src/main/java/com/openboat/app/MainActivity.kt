@@ -34,7 +34,9 @@ import com.openboat.app.protocol.DialBuilder
 import com.openboat.app.protocol.OtaResult
 import com.openboat.app.protocol.OtaSession
 import com.openboat.app.protocol.Rgb565
+import com.openboat.app.protocol.TouchGuiProtocol
 import com.openboat.app.protocol.WatchTemplate
+import com.openboat.app.template.BoAtTemplateSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -59,6 +61,8 @@ class MainActivity : AppCompatActivity() {
     private var uploading = false
     private var touchDevice = false
     private var connected = false
+    private var touchInfo: TouchGuiProtocol.DeviceInfo? = null
+    private var touchWatchName: String? = null
 
     private val logBuilder = StringBuilder()
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
@@ -109,6 +113,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnScan.setOnClickListener { ensurePermissionsThenScan() }
         binding.btnPickImage.setOnClickListener { imageLauncher.launch("image/*") }
         binding.btnPickTemplate.setOnClickListener { templateLauncher.launch(arrayOf("*/*")) }
+        binding.btnBoatTemplate.setOnClickListener { importBoatTemplate() }
         binding.btnUpload.setOnClickListener { startUpload() }
         binding.btnCopyLog.setOnClickListener { copyLog() }
 
@@ -235,6 +240,8 @@ class MainActivity : AppCompatActivity() {
         touchTransport?.close()
         touchTransport = null
         connected = false
+        touchInfo = null
+        touchWatchName = null
         binding.btnUpload.isEnabled = false
     }
 
@@ -336,6 +343,9 @@ class MainActivity : AppCompatActivity() {
 
             if (isFinishing || isDestroyed) return@launch
 
+            touchInfo = info
+            touchWatchName = found.name
+
             binding.touchPanel.visibility = View.VISIBLE
             binding.txtTouchInfo.text = getString(
                 R.string.touch_info,
@@ -422,22 +432,63 @@ class MainActivity : AppCompatActivity() {
                 return@launch
             }
 
-            templateBytes = loaded.first
-            val template = loaded.second
-            binding.txtTemplate.text = getString(
-                R.string.template_summary,
-                template.screenWidth,
-                template.screenHeight,
-                template.mainImage.width,
-                template.mainImage.height,
-                template.images.size,
-            )
-            log(
-                "Template loaded: ${template.screenWidth}x${template.screenHeight}, " +
-                    "${template.images.size} image(s), ${loaded.first.size} bytes, " +
-                    "style ${template.style}",
-            )
+            applyTemplate(loaded.first, loaded.second, "file")
         }
+    }
+
+    /**
+     * Pulls the matching template out of the user's own boAt Wearables
+     * installation. The vendor app ships them as nested ZIPs in its APK.
+     */
+    private fun importBoatTemplate() {
+        if (uploading) return
+        val info = touchInfo ?: run {
+            toast(getString(R.string.connect_first))
+            return
+        }
+        val source = BoAtTemplateSource(this)
+        if (!source.isInstalled()) {
+            toast(getString(R.string.boat_not_installed))
+            return
+        }
+
+        lifecycleScope.launch {
+            val loaded = try {
+                withContext(Dispatchers.IO) {
+                    source.extract(touchWatchName, info.screenWidth, info.screenHeight)?.let {
+                        Triple(it.watchBytes, WatchTemplate.parse(it.watchBytes), it.project)
+                    }
+                }
+            } catch (e: Exception) {
+                log("boAt template failed: ${e.message ?: e.javaClass.simpleName}")
+                null
+            }
+
+            if (isFinishing || isDestroyed) return@launch
+            if (loaded == null) {
+                toast(getString(R.string.boat_template_failed))
+                return@launch
+            }
+
+            applyTemplate(loaded.first, loaded.second, "boAt app (${loaded.third})")
+        }
+    }
+
+    private fun applyTemplate(bytes: ByteArray, template: WatchTemplate, source: String) {
+        templateBytes = bytes
+        binding.txtTemplate.text = getString(
+            R.string.template_summary,
+            template.screenWidth,
+            template.screenHeight,
+            template.mainImage.width,
+            template.mainImage.height,
+            template.images.size,
+        )
+        log(
+            "Template loaded from $source: ${template.screenWidth}x${template.screenHeight}, " +
+                "${template.images.size} image(s), ${bytes.size} bytes, " +
+                "style ${template.style}",
+        )
     }
 
     private fun readTemplate(uri: Uri): Pair<ByteArray, WatchTemplate>? {
@@ -713,6 +764,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnScan.isEnabled = false
         binding.btnPickImage.isEnabled = false
         binding.btnPickTemplate.isEnabled = false
+        binding.btnBoatTemplate.isEnabled = false
         binding.btnUpload.isEnabled = false
         binding.progress.visibility = View.VISIBLE
         binding.progress.progress = 0
@@ -733,6 +785,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnScan.isEnabled = true
         binding.btnPickImage.isEnabled = true
         binding.btnPickTemplate.isEnabled = true
+        binding.btnBoatTemplate.isEnabled = true
         binding.btnUpload.isEnabled = connected
     }
 
