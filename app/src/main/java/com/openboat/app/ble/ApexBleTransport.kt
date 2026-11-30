@@ -316,6 +316,15 @@ class ApexBleTransport(private val context: Context) : OtaTransport {
         return true
     }
 
+    private fun shortUuid(uuid: UUID): String {
+        val text = uuid.toString()
+        return if (text.startsWith("0000") && text.endsWith("-0000-1000-8000-00805f9b34fb")) {
+            "0x" + text.substring(4, 8)
+        } else {
+            text
+        }
+    }
+
     private fun describeProperties(properties: Int): String = buildString {
         if (properties and BluetoothGattCharacteristic.PROPERTY_READ != 0) append('R')
         if (properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0) append('W')
