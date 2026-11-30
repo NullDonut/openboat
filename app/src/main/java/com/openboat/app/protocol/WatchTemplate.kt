@@ -157,9 +157,9 @@ class WatchTemplate private constructor(
             out[offset + 3] = (color and 0xFF).toByte()
         }
 
-        // The vendor packer refreshes i[15] with the end offset of the images.
-        val imagesEnd = configOffset + configLength + images.sumOf { it.entrySize }
-        TouchGuiProtocol.writeLe32(out, E1_OFFSET + 8 + 15 * 4, imagesEnd)
+        // The vendor packer refreshes i[15] with the total file length (which also
+        // covers any trailing blobs after the images).
+        TouchGuiProtocol.writeLe32(out, E1_OFFSET + 8 + 15 * 4, out.size)
 
         return out
     }

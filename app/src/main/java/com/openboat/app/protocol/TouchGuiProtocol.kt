@@ -31,6 +31,7 @@ object TouchGuiProtocol {
     const val SUB_FILE_START = 0x01
     const val SUB_FILE_DATA = 0x02
     const val SUB_FILE_END = 0x03
+    const val SUB_FILE_RESUME = 0x04
     const val SUB_FILE_BATCH = 0x05
     const val SUB_FILE_TOTAL = 0x07
 
@@ -154,6 +155,14 @@ object TouchGuiProtocol {
     fun buildFileBatchRequest(batch: Int = 10): ByteArray =
         frame(CMD_FILE, SUB_FILE_BATCH, byteArrayOf(batch.coerceIn(1, 255).toByte()))
 
+    /** `0xD1/0x04`: asks the watch to resume at [offset] after a broken transfer. */
+    fun buildFileResume(checksum: Int, offset: Int): ByteArray {
+        val payload = ByteArray(8)
+        le32(checksum).copyInto(payload, 0)
+        le32(offset).copyInto(payload, 4)
+        return frame(CMD_FILE, SUB_FILE_RESUME, payload)
+    }
+
     fun buildFileData(chunk: ByteArray): ByteArray {
         val out = ByteArray(chunk.size + 3)
         out[0] = CMD_FILE.toByte()
@@ -232,7 +241,7 @@ object TouchGuiProtocol {
     // -------------------------------------------------------------- parsers
 
     fun parseDeviceInfo(packet: ByteArray): DeviceInfo? {
-        if (packet.size < 14 || !matches(packet, CMD_DEVICE_INFO, SUB_DEVICE_INFO)) return null
+        if (packet.size < 16 || !matches(packet, CMD_DEVICE_INFO, SUB_DEVICE_INFO)) return null
         var p = 2
         val id = readLe16(packet, p); p += 2
         val versionCode = packet[p++].toInt() and 0xFF

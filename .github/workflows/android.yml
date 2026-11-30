@@ -44,14 +44,24 @@ jobs:
       - name: Report build failure
         if: failure()
         run: |
-          grep -nE "What went wrong|FAILURE:|error:|^e: |Caused by:|Execution failed|> Task .* FAILED|Could not (resolve|download|find)|Unresolved reference" build.log | tail -40 || true
-          tail -c 3000 build.log || true
+          set +e
+          PATTERN="What went wrong|FAILURE:|error:|^e: |Caused by:|Compilation error|Type mismatch|Unresolved reference|None of the following|Execution failed|> Task .* FAILED|Could not (resolve|download|find)"
+          grep -nE "$PATTERN" build.log | tail -80 > errors.txt || true
           {
             echo "### Build errors"
             echo '```'
-            grep -nE "What went wrong|FAILURE:|error:|^e: |Caused by:|Execution failed|> Task .* FAILED|Could not (resolve|download|find)|Unresolved reference" build.log | tail -40 || true
+            cat errors.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          # Mirror each error as a check annotation so it is readable without
+          # authenticated artifact/log access.
+          while IFS= read -r line; do
+            escaped=${line//%/%25}
+            escaped=${escaped//$'\r'/}
+            echo "::error title=build::$escaped"
+          done < errors.txt
+          # Last lines give context when no error pattern matched.
+          grep -q . errors.txt || tail -c 4000 build.log
 
       - name: Upload build log on failure
         if: failure()

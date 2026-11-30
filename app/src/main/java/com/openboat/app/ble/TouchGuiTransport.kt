@@ -262,7 +262,7 @@ class TouchGuiTransport(private val context: Context) {
         checkInstallStatus(start, "start")
         diagnostic("Dial transfer accepted (${file.size} bytes)")
 
-        request(
+        val fileStart = request(
             characteristic = file(),
             frame = TouchGuiProtocol.buildFileStart(
                 TouchGuiProtocol.FILE_TYPE_DIAL,
@@ -273,32 +273,47 @@ class TouchGuiTransport(private val context: Context) {
             subCommand = TouchGuiProtocol.SUB_FILE_START,
             timeoutMs = 6_000,
         )
-
-        val batchRaw = request(
-            characteristic = file(),
-            frame = TouchGuiProtocol.buildFileBatchRequest(),
-            command = TouchGuiProtocol.CMD_FILE,
-            subCommand = TouchGuiProtocol.SUB_FILE_BATCH,
-            timeoutMs = 6_000,
-        )
-        val batch = if (batchRaw.size > 2 && (batchRaw[2].toInt() and 0xFF) > 0) {
-            batchRaw[2].toInt() and 0xFF
+        val fileStartStatus = if (fileStart.size > 2) fileStart[2].toInt() and 0xFF else -1
+        if (fileStartStatus == 126) {
+            diagnostic("Watch reports the file is already present")
+        } else if (fileStartStatus != 0) {
+            throw IOException("file start rejected (status $fileStartStatus)")
         } else {
-            DEFAULT_BATCH
+            val batchRaw = request(
+                characteristic = file(),
+                frame = TouchGuiProtocol.buildFileBatchRequest(),
+                command = TouchGuiProtocol.CMD_FILE,
+                subCommand = TouchGuiProtocol.SUB_FILE_BATCH,
+                timeoutMs = 6_000,
+            )
+            val batch = if (batchRaw.size > 2 && (batchRaw[2].toInt() and 0xFF) > 0) {
+                batchRaw[2].toInt() and 0xFF
+            } else {
+                DEFAULT_BATCH
+            }
+            diagnostic("Transferring in batches of $batch, chunk ${chunkSize}")
+
+            val outcome = transfer(file, batch, onProgress)
+
+            if (outcome.needsEnd) {
+                val end = request(
+                    characteristic = file(),
+                    frame = TouchGuiProtocol.buildFileEnd(
+                        outcome.checksum,
+                        TouchGuiProtocol.md5Hex(file),
+                    ),
+                    command = TouchGuiProtocol.CMD_FILE,
+                    subCommand = TouchGuiProtocol.SUB_FILE_END,
+                    timeoutMs = 10_000,
+                )
+                val endStatus = if (end.size > 2) end[2].toInt() and 0xFF else -1
+                if (endStatus != 0) {
+                    throw IOException("file transfer rejected (status $endStatus)")
+                }
+            } else {
+                diagnostic("Watch confirmed the file without an end packet")
+            }
         }
-        diagnostic("Transferring in batches of $batch, chunk ${chunkSize}")
-
-        val checksum = transfer(file, batch, onProgress)
-
-        val end = request(
-            characteristic = file(),
-            frame = TouchGuiProtocol.buildFileEnd(checksum, TouchGuiProtocol.md5Hex(file)),
-            command = TouchGuiProtocol.CMD_FILE,
-            subCommand = TouchGuiProtocol.SUB_FILE_END,
-            timeoutMs = 10_000,
-        )
-        val endStatus = if (end.size > 2) end[2].toInt() and 0xFF else -1
-        if (endStatus != 0) throw IOException("file transfer rejected (status $endStatus)")
 
         val finish = request(
             characteristic = command(),
@@ -317,12 +332,18 @@ class TouchGuiTransport(private val context: Context) {
         diagnostic("Dial installed")
     }
 
-    private suspend fun transfer(file: ByteArray, batch: Int, onProgress: (Int) -> Unit): Int {
+    private data class TransferOutcome(val checksum: Int, val needsEnd: Boolean)
+
+    private suspend fun transfer(
+        file: ByteArray,
+        batch: Int,
+        onProgress: (Int) -> Unit,
+    ): TransferOutcome {
         var sent = 0
         var checksum = 0
         val total = file.size
 
-        while (sent < total) {
+        while (true) {
             var inBatch = 0
             while (inBatch < batch && sent < total) {
                 val size = minOf(chunkSize, total - sent)
@@ -333,14 +354,16 @@ class TouchGuiTransport(private val context: Context) {
                 inBatch++
                 onProgress((sent.toLong() * 100L / total).toInt())
             }
-            if (sent >= total) break
+            if (inBatch == 0) break
 
-            // The watch acknowledges every batch; a few firmware revisions
+            // The watch acknowledges once per batch; a few firmware revisions
             // acknowledge every packet, so drain responses until the reported
             // offset catches up with what we sent.
             var sawResponse = false
+            var acknowledged = false
+            var finished = false
             var resume = false
-            while (!resume) {
+            while (!resume && !acknowledged && !finished) {
                 val packet = awaitNotification(
                     TouchGuiProtocol.CMD_FILE,
                     TouchGuiProtocol.SUB_FILE_DATA,
@@ -350,11 +373,22 @@ class TouchGuiTransport(private val context: Context) {
                 sawResponse = true
                 val response = TouchGuiProtocol.parseFileResponse(packet) ?: break
                 when (response.status) {
-                    126 -> return checksum // watch says the file is complete
+                    126 -> finished = true // file already complete; no end packet
                     127 -> {
                         sent = response.offset.coerceIn(0, total)
                         checksum = TouchGuiProtocol.checksum(file, 0, sent)
                         diagnostic("Watch requested resume at $sent")
+                        val resumed = request(
+                            characteristic = file(),
+                            frame = TouchGuiProtocol.buildFileResume(checksum, sent),
+                            command = TouchGuiProtocol.CMD_FILE,
+                            subCommand = TouchGuiProtocol.SUB_FILE_RESUME,
+                            timeoutMs = 6_000,
+                        )
+                        val resumeStatus = if (resumed.size > 2) resumed[2].toInt() and 0xFF else -1
+                        if (resumeStatus != 0) {
+                            throw IOException("watch refused resume (status $resumeStatus)")
+                        }
                         resume = true
                     }
                     0 -> {
@@ -369,7 +403,7 @@ class TouchGuiTransport(private val context: Context) {
                                     "checksum mismatch (watch ${response.checksum}, app $checksum)",
                                 )
                             }
-                            break
+                            acknowledged = true
                         }
                         // An intermediate acknowledgement; keep reading.
                     }
@@ -379,8 +413,11 @@ class TouchGuiTransport(private val context: Context) {
             if (!sawResponse) {
                 diagnostic("No batch acknowledgement; continuing")
             }
+            if (finished) return TransferOutcome(checksum, needsEnd = false)
+            if (resume) continue
+            if (sent >= total) break
         }
-        return checksum
+        return TransferOutcome(checksum, needsEnd = true)
     }
 
     // ---------------------------------------------------------------- writes
@@ -401,22 +438,21 @@ class TouchGuiTransport(private val context: Context) {
         command: Int,
         subCommand: Int,
         timeoutMs: Long,
-    ): ByteArray {
-        writeMutex.withLock {
-            drainNotifications()
-            writeRawLocked(characteristic, frame)
-            return withTimeoutOrNull(timeoutMs) {
-                while (true) {
-                    val packet = notifications.receive()
-                    if (TouchGuiProtocol.matches(packet, command, subCommand)) {
-                        return@withTimeoutOrNull packet
-                    }
+    ): ByteArray = writeMutex.withLock {
+        drainNotifications()
+        writeRawLocked(characteristic, frame)
+        withTimeoutOrNull(timeoutMs) {
+            while (true) {
+                val packet = notifications.receive()
+                if (TouchGuiProtocol.matches(packet, command, subCommand)) {
+                    return@withTimeoutOrNull packet
                 }
-            } ?: throw IOException(
-                "timed out waiting for " +
-                    "0x%02X/0x%02X".format(command, subCommand),
-            )
-        }
+            }
+            @Suppress("UNREACHABLE_CODE")
+            throw IOException("unreachable")
+        } ?: throw IOException(
+            "timed out waiting for 0x%02X/0x%02X".format(command, subCommand),
+        )
     }
 
     private suspend fun writeRaw(
@@ -431,23 +467,28 @@ class TouchGuiTransport(private val context: Context) {
         frame: ByteArray,
     ) {
         val client = gatt ?: throw IOException("not connected")
-        val deferred = CompletableDeferred<Boolean>()
-        pendingWrite = deferred
-
         val withResponse =
             characteristic.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE == 0
-        val queued = queueWrite(client, characteristic, frame, withResponse)
-        if (!queued) {
+
+        if (!withResponse) {
+            if (!queueWrite(client, characteristic, frame, withResponse = false)) {
+                throw IOException("BLE write was rejected")
+            }
+            // WRITE_TYPE_NO_RESPONSE does not reliably deliver a callback, so
+            // pace the next write instead of waiting for one.
+            delay(WRITE_PACING_MS)
+            return
+        }
+
+        val deferred = CompletableDeferred<Boolean>()
+        pendingWrite = deferred
+        if (!queueWrite(client, characteristic, frame, withResponse = true)) {
             pendingWrite = null
             throw IOException("BLE write was rejected")
         }
-
-        val result = withTimeoutOrNull(1_500) { deferred.await() }
+        val result = withTimeoutOrNull(WRITE_TIMEOUT_MS) { deferred.await() }
         pendingWrite = null
-        when (result) {
-            false -> throw IOException("BLE write failed")
-            null -> delay(12) // No callback: pace the next write like the SDK.
-        }
+        if (result == false) throw IOException("BLE write failed")
     }
 
     private suspend fun awaitNotification(
@@ -463,6 +504,8 @@ class TouchGuiTransport(private val context: Context) {
                     return@withTimeoutOrNull next
                 }
             }
+            @Suppress("UNREACHABLE_CODE")
+            throw IOException("unreachable")
         }
         if (packet == null && required) {
             throw IOException("timed out waiting for 0x%02X/0x%02X".format(command, subCommand))
@@ -720,6 +763,8 @@ class TouchGuiTransport(private val context: Context) {
 
         private const val MAX_MTU = 247
         private const val DEFAULT_BATCH = 10
+        private const val WRITE_PACING_MS = 12L
+        private const val WRITE_TIMEOUT_MS = 1_500L
 
         fun uuid(short: Int): UUID =
             UUID.fromString(String.format("0000%04x-0000-1000-8000-00805f9b34fb", short))

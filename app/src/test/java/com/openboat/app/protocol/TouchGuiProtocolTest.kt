@@ -157,6 +157,15 @@ class TouchGuiProtocolTest {
     }
 
     @Test
+    fun `file resume carries checksum and offset`() {
+        assertArrayEquals(
+            byteArrayOf(0xD1.toByte(), 0x04) +
+                le32(0x01020304) + le32(0x00001234),
+            TouchGuiProtocol.buildFileResume(0x01020304, 0x1234),
+        )
+    }
+
+    @Test
     fun `file end packet uses checksum and lower-case md5`() {
         val frame = TouchGuiProtocol.buildFileEnd(
             checksum = 0x01020304,
