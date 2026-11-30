@@ -325,6 +325,21 @@ class ApexBleTransport(private val context: Context) : OtaTransport {
         }
     }
 
+    /** Best-effort identification of the watch's protocol family. */
+    private fun stackHint(gatt: BluetoothGatt): String {
+        val shorts = gatt.services.orEmpty().map { shortUuid(it.uuid) }.toSet()
+        return when {
+            "0x9900" in shorts && "0x8800" in shorts ->
+                "Stack: Apex/EastApex (supported)"
+            "0x8800" in shorts ->
+                "Stack: Apex control service present, but OTA 0x9900 is hidden"
+            "0xffb1" in shorts || "0xffb2" in shorts ->
+                "Stack: utesdk/YC (not supported by this build)"
+            else ->
+                "Stack: unrecognised (${shorts.sorted().joinToString(", ")})"
+        }
+    }
+
     private fun describeProperties(properties: Int): String = buildString {
         if (properties and BluetoothGattCharacteristic.PROPERTY_READ != 0) append('R')
         if (properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0) append('W')
@@ -384,6 +399,7 @@ class ApexBleTransport(private val context: Context) : OtaTransport {
             val data = service?.getCharacteristic(OTA_DATA)
 
             dumpGatt(gatt)
+            diagnostic(stackHint(gatt))
 
             if (service == null || control == null || data == null) {
                 diagnostic("OTA service 0x9900 is missing")
