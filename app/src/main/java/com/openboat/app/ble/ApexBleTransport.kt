@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
 import android.os.Build
 import com.openboat.app.protocol.FrameReassembler
@@ -109,11 +110,11 @@ class ApexBleTransport(private val context: Context) : OtaTransport {
         gatt = created
 
         val result = withTimeoutOrNull(timeoutMs) { deferred.await() }
-        if (result == null) {
-            _state.value = TransportState.Failed("connection timed out")
-            close()
-            return false
-        }
+            ?: run {
+                _state.value = TransportState.Failed("connection timed out")
+                close()
+                return false
+            }
         if (result.isFailure) {
             val message = result.exceptionOrNull()?.message ?: "connection failed"
             _state.value = TransportState.Failed(message)
@@ -211,7 +212,8 @@ class ApexBleTransport(private val context: Context) : OtaTransport {
             } else {
                 BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
             }
-            gatt.writeCharacteristic(characteristic, bytes, type)
+            gatt.writeCharacteristic(characteristic, bytes, type) ==
+                BluetoothStatusCodes.SUCCESS
         } else {
             @Suppress("DEPRECATION")
             run {
@@ -235,7 +237,8 @@ class ApexBleTransport(private val context: Context) : OtaTransport {
         val deferred = CompletableDeferred<Boolean>()
         pendingDescriptor = deferred
         val queued = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            client.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+            client.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) ==
+                BluetoothStatusCodes.SUCCESS
         } else {
             @Suppress("DEPRECATION")
             run {

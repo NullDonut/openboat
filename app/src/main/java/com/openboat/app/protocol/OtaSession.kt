@@ -20,13 +20,13 @@ interface OtaTransport {
 
 sealed interface OtaResult {
     /** The watch reported `complete`. */
-    data object Success : OtaResult()
+    data object Success : OtaResult
 
     /** The watch actively refused the transfer. */
-    data class Rejected(val status: OtaStatus) : OtaResult()
+    data class Rejected(val status: OtaStatus) : OtaResult
 
     /** The transfer failed for another reason (CRC, timeout, protocol). */
-    data class Failed(val message: String) : OtaResult()
+    data class Failed(val message: String) : OtaResult
 }
 
 /**
@@ -60,7 +60,7 @@ class OtaSession(
             popUpInterface = 1,
             isTestMode = 1,
         )
-        transport.sendCommand(ApexFrame.encode(OtaCmd.START, start.encode()))
+        transport.sendCommand(ApexCodec.encode(OtaCmd.START, start.encode()))
         onProgress(0)
 
         var rounds = 0
@@ -75,7 +75,7 @@ class OtaSession(
                 return OtaResult.Failed("timed out waiting for the watch")
             }
 
-            val frame = ApexFrame.decode(raw) ?: continue
+            val frame = ApexCodec.decode(raw) ?: continue
             if (frame.cmd != OtaCmd.STATUS) continue
             val status = OtaStatusMessage.parse(frame.payload)
             val offset = status.receiveBytes.coerceIn(0, total)

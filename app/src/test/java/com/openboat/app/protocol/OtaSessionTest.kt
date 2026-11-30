@@ -27,7 +27,7 @@ class OtaSessionTest {
             } else {
                 OtaStatusMessage(status = OtaStatus.COMPLETE, receiveBytes = got)
             }
-            return ApexFrame.encode(OtaCmd.STATUS, status.encode())
+            return ApexCodec.encode(OtaCmd.STATUS, status.encode())
         }
     }
 
@@ -42,7 +42,7 @@ class OtaSessionTest {
         assertEquals(OtaResult.Success, result)
         assertArrayEquals(content, watch.received.toByteArray())
         assertEquals(1, watch.commands.size)
-        assertEquals(OtaCmd.START, ApexFrame.decode(watch.commands[0])!!.cmd)
+        assertEquals(OtaCmd.START, ApexCodec.decode(watch.commands[0])!!.cmd)
     }
 
     @Test
@@ -53,7 +53,7 @@ class OtaSessionTest {
 
         OtaSession(watch).upload(face)
 
-        val start = ApexFrame.decode(watch.commands[0])!!
+        val start = ApexCodec.decode(watch.commands[0])!!
         var type = 0L
         var total = 0L
         var current = 0L
@@ -80,7 +80,7 @@ class OtaSessionTest {
         assertEquals(content.size.toLong(), total)
         assertEquals(content.size.toLong(), current)
         assertEquals(Crc16.raw(face, face.size, skip4 = true).toLong(), crc)
-        assertEquals(0x0600A000L, res)
+        assertEquals(0x06A00000L, res)
     }
 
     @Test
@@ -89,7 +89,7 @@ class OtaSessionTest {
             override suspend fun sendCommand(frame: ByteArray) {}
             override suspend fun sendData(bytes: ByteArray) {}
             override suspend fun receiveFrame(): ByteArray =
-                ApexFrame.encode(OtaCmd.STATUS, OtaStatusMessage(status = OtaStatus.REJECT).encode())
+                ApexCodec.encode(OtaCmd.STATUS, OtaStatusMessage(status = OtaStatus.REJECT).encode())
         }
         val face = byteArrayOf(0, 0, 0, 0) + ByteArray(16)
         val result = OtaSession(transport, roundTimeoutMs = 1000).upload(face)
@@ -102,7 +102,7 @@ class OtaSessionTest {
             override suspend fun sendCommand(frame: ByteArray) {}
             override suspend fun sendData(bytes: ByteArray) {}
             override suspend fun receiveFrame(): ByteArray =
-                ApexFrame.encode(OtaCmd.STATUS, OtaStatusMessage(status = OtaStatus.CRC_ERROR).encode())
+                ApexCodec.encode(OtaCmd.STATUS, OtaStatusMessage(status = OtaStatus.CRC_ERROR).encode())
         }
         val face = byteArrayOf(0, 0, 0, 0) + ByteArray(16)
         val result = OtaSession(transport, roundTimeoutMs = 1000).upload(face)

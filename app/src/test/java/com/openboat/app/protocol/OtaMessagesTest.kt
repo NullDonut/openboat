@@ -13,7 +13,7 @@ class OtaMessagesTest {
             totalSize = 100,
             currentSize = 100,
             crc = 0x29B1,
-            resAddr = 0x0600A000,
+            resAddr = 0x06A00000,
             waitBytes = 2048,
             popUpInterface = 1,
             isTestMode = 1,
@@ -23,7 +23,7 @@ class OtaMessagesTest {
             0x18, 0x64,                                           // field 3: total_size 100
             0x20, 0x64,                                           // field 4: current_size 100
             0x28, 0xB1.toByte(), 0x53,                            // field 5: crc 0x29B1
-            0x30, 0x80.toByte(), 0x80.toByte(), 0x80.toByte(), 0x30, // field 6: res_addr
+            0x30, 0x80.toByte(), 0x80.toByte(), 0x80.toByte(), 0x35, // field 6: res_addr
             0x38, 0x80.toByte(), 0x10,                            // field 7: wait_bytes 2048
             0x40, 0x01,                                           // field 8: pop_up_interface
             0x48, 0x01,                                           // field 9: is_test_mode

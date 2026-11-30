@@ -46,6 +46,21 @@ jobs:
         run: |
           grep -nE "What went wrong|FAILURE:|error:|^e: |Caused by:|Execution failed|> Task .* FAILED|Could not (resolve|download|find)|Unresolved reference" build.log | tail -40 || true
           tail -c 3000 build.log || true
+          {
+            echo "### Build errors"
+            echo '```'
+            grep -nE "What went wrong|FAILURE:|error:|^e: |Caused by:|Execution failed|> Task .* FAILED|Could not (resolve|download|find)|Unresolved reference" build.log | tail -40 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ github.sha }}
+          path: build.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

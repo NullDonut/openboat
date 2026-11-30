@@ -26,7 +26,7 @@ data class ApexFrame(val cmd: Int, val payload: ByteArray) {
  * `4 + len` bytes. Recovered from `eastInt.eastFor.eastDo` and validated by
  * `com.apex.bluetooth.core_utils.eastIf.eastIf` (`len == frame.length - 4`).
  */
-object ApexFrame {
+object ApexCodec {
     const val START = 0xEA
     const val END = 0xEF
 
@@ -82,19 +82,19 @@ class FrameReassembler {
 
         while (true) {
             // Drop leading bytes until a plausible start-of-frame.
-            while (buffer.isNotEmpty() && (buffer[0].toInt() and 0xFF) != ApexFrame.START) {
+            while (buffer.isNotEmpty() && (buffer[0].toInt() and 0xFF) != ApexCodec.START) {
                 buffer.removeAt(0)
             }
             if (buffer.size < 4) break
             val len = (buffer[1].toInt() and 0xFF) or ((buffer[2].toInt() and 0xFF) shl 8)
             val total = 4 + len
-            if (total < ApexFrame.OVERHEAD) {
+            if (total < ApexCodec.OVERHEAD) {
                 // Invalid length; resynchronise by dropping this start byte.
                 buffer.removeAt(0)
                 continue
             }
             if (buffer.size < total) break
-            if ((buffer[total - 1].toInt() and 0xFF) != ApexFrame.END) {
+            if ((buffer[total - 1].toInt() and 0xFF) != ApexCodec.END) {
                 // Not a real frame boundary; resynchronise.
                 buffer.removeAt(0)
                 continue
