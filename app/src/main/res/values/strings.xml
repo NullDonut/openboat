@@ -125,3 +125,4 @@
         <item>Style 7</item>
     </string-array>
 </resources>
+<string name="custom_style_label">CUSTOM STYLE %1$d</string>
