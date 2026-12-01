@@ -28,6 +28,7 @@ import com.openboat.app.ble.FoundDevice
 import com.openboat.app.ble.TouchGuiTransport
 import com.openboat.app.ble.TransportState
 import com.openboat.app.databinding.ActivityMainBinding
+import com.openboat.app.databinding.ItemStylePreviewBinding
 import com.openboat.app.face.FaceComposer
 import com.openboat.app.protocol.Crc16
 import com.openboat.app.protocol.DialBuilder
@@ -37,6 +38,8 @@ import com.openboat.app.protocol.Rgb565
 import com.openboat.app.protocol.TouchGuiProtocol
 import com.openboat.app.protocol.WatchTemplate
 import com.openboat.app.template.BoAtTemplateSource
+import com.openboat.app.ui.AccentSwatchView
+import com.openboat.app.ui.WatchPreviewView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -63,6 +66,11 @@ class MainActivity : AppCompatActivity() {
     private var connected = false
     private var touchInfo: TouchGuiProtocol.DeviceInfo? = null
     private var touchWatchName: String? = null
+
+    private var currentStyle = WatchPreviewView.Style.DOTS
+    private var currentAccent: Int = 0xFFFFFFFF.toInt()
+    private val styleThumbs = mutableListOf<Pair<WatchPreviewView.Style, WatchPreviewView>>()
+    private val accentSwatches = mutableListOf<Pair<Int, AccentSwatchView>>()
 
     private val logBuilder = StringBuilder()
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
@@ -109,6 +117,7 @@ class MainActivity : AppCompatActivity() {
         binding.spPixelType.adapter = labels
 
         loadPrefs()
+        initPreview()
 
         binding.btnScan.setOnClickListener { ensurePermissionsThenScan() }
         binding.btnPickImage.setOnClickListener { imageLauncher.launch("image/*") }
@@ -226,7 +235,7 @@ class MainActivity : AppCompatActivity() {
         touchDevice = detectTouchGui(found)
         binding.apexOptions.visibility = if (touchDevice) View.GONE else View.VISIBLE
         binding.touchPanel.visibility = if (touchDevice) View.VISIBLE else View.GONE
-        binding.btnUpload.setText(if (touchDevice) R.string.upload_touch else R.string.build_upload)
+        binding.btnUpload.setText(if (touchDevice) R.string.apply_to_watch else R.string.build_upload)
         log(
             "Selected stack: " +
                 if (touchDevice) "TouchGUI" else "Apex/FitCloud Pro",
@@ -353,6 +362,12 @@ class MainActivity : AppCompatActivity() {
                 info.screenHeight,
                 info.protocolVersion,
             )
+            binding.clockPreview.panelAspect = info.screenWidth.toFloat() / info.screenHeight
+            binding.txtPanelInfo.text = getString(
+                R.string.panel_info,
+                info.screenWidth,
+                info.screenHeight,
+            )
             log(
                 "Watch: id=${info.id}, platform=${info.platform}, " +
                     "protocol=${info.protocolVersion}, " +
@@ -386,6 +401,8 @@ class MainActivity : AppCompatActivity() {
             val previous = selectedBitmap
             selectedBitmap = bitmap
             binding.imgPreview.setImageBitmap(bitmap)
+            binding.clockPreview.photo = bitmap
+            styleThumbs.forEach { (_, thumb) -> thumb.photo = bitmap }
             previous?.recycle()
             log("Image loaded: ${bitmap.width}x${bitmap.height}")
         }
@@ -484,12 +501,100 @@ class MainActivity : AppCompatActivity() {
             template.mainImage.height,
             template.images.size,
         )
+        binding.clockPreview.panelAspect = template.screenWidth.toFloat() / template.screenHeight
+        binding.txtPanelInfo.text = getString(
+            R.string.panel_info,
+            template.screenWidth,
+            template.screenHeight,
+        )
+        STYLE_TO_TEMPLATE.entries.firstOrNull { it.value == template.style }?.key?.let {
+            selectStyle(it)
+        }
         log(
             "Template loaded from $source: ${template.screenWidth}x${template.screenHeight}, " +
                 "${template.images.size} image(s), ${bytes.size} bytes, " +
                 "style ${template.style}",
         )
     }
+
+    // ------------------------------------------------------------ preview UI
+
+    private fun initPreview() {
+        binding.clockPreview.panelAspect = 240f / 282f
+        binding.clockPreview.showDate = true
+        binding.clockPreview.live = true
+        binding.clockPreview.style = currentStyle
+        binding.clockPreview.accent = currentAccent
+        buildStyleLibrary()
+        buildAccentRow()
+        selectStyle(currentStyle)
+        selectAccent(currentAccent)
+    }
+
+    private fun buildStyleLibrary() {
+        binding.styleRow.removeAllViews()
+        styleThumbs.clear()
+        STYLE_ORDER.forEach { style ->
+            val item = ItemStylePreviewBinding.inflate(layoutInflater, binding.styleRow, false)
+            val thumb = item.thumb
+            thumb.panelAspect = 240f / 282f
+            thumb.style = style
+            thumb.accent = currentAccent
+            thumb.showDate = false
+            thumb.live = false
+            thumb.setFixedTime(9, 41)
+            selectedBitmap?.let { thumb.photo = it }
+            item.thumbLabel.text = styleLabel(style)
+            item.root.setOnClickListener { selectStyle(style) }
+            binding.styleRow.addView(item.root)
+            styleThumbs.add(style to thumb)
+        }
+    }
+
+    private fun buildAccentRow() {
+        binding.accentRow.removeAllViews()
+        accentSwatches.clear()
+        val size = dp(46)
+        ACCENT_COLORS.forEach { color ->
+            val swatch = AccentSwatchView(this)
+            swatch.color = color
+            swatch.layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                marginEnd = dp(14)
+            }
+            swatch.setOnClickListener { selectAccent(color) }
+            binding.accentRow.addView(swatch)
+            accentSwatches.add(color to swatch)
+        }
+    }
+
+    private fun selectStyle(style: WatchPreviewView.Style) {
+        currentStyle = style
+        binding.clockPreview.style = style
+        styleThumbs.forEach { (thumbStyle, thumb) -> thumb.isSelected = thumbStyle == style }
+        val templateStyle = STYLE_TO_TEMPLATE[style]
+        val position = templateStyle?.let { TOUCH_STYLES.indexOf(it) } ?: -1
+        if (position >= 0) binding.spTouchStyle.setSelection(position + 1)
+    }
+
+    private fun selectAccent(color: Int) {
+        currentAccent = color
+        binding.clockPreview.accent = color
+        styleThumbs.forEach { (_, thumb) -> thumb.accent = color }
+        accentSwatches.forEach { (swatchColor, swatch) ->
+            swatch.swatchSelected = swatchColor == color
+        }
+        binding.edtTouchColor.setText(String.format(Locale.US, "%06X", color and 0xFFFFFF))
+    }
+
+    private fun styleLabel(style: WatchPreviewView.Style): String = getString(
+        when (style) {
+            WatchPreviewView.Style.DIGITAL -> R.string.style_digital
+            WatchPreviewView.Style.ANALOG -> R.string.style_analog
+            WatchPreviewView.Style.DOTS -> R.string.style_dots
+            WatchPreviewView.Style.MINIMAL -> R.string.style_minimal
+            WatchPreviewView.Style.BOLD -> R.string.style_bold
+        },
+    )
 
     private fun readTemplate(uri: Uri): Pair<ByteArray, WatchTemplate>? {
         val raw = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
@@ -542,6 +647,8 @@ class MainActivity : AppCompatActivity() {
         }
         val pixelType = binding.spPixelType.selectedItemPosition.coerceIn(0, 2)
         savePrefs(width, height, pixelType)
+        binding.clockPreview.panelAspect = width.toFloat() / height
+        binding.txtPanelInfo.text = getString(R.string.panel_info, width, height)
 
         beginUpload()
         log("Building ${width}x${height} face (pixelType $pixelType)")
@@ -734,7 +841,7 @@ class MainActivity : AppCompatActivity() {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return null
         var hex = trimmed.removePrefix("#")
-        if (hex.length == 6) hex = "00$hex"
+        if (hex.length == 6) hex = "FF$hex"
         require(hex.length == 8 && hex.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) {
             "expected RRGGBB or AARRGGBB"
         }
@@ -897,5 +1004,26 @@ class MainActivity : AppCompatActivity() {
         const val MAX_SOURCE_SIDE = 2048
         const val MAX_LOG_CHARS = 20_000
         val TOUCH_STYLES = intArrayOf(1, 3, 4, 5, 7)
+        val STYLE_ORDER = listOf(
+            WatchPreviewView.Style.DIGITAL,
+            WatchPreviewView.Style.ANALOG,
+            WatchPreviewView.Style.DOTS,
+            WatchPreviewView.Style.MINIMAL,
+            WatchPreviewView.Style.BOLD,
+        )
+        val STYLE_TO_TEMPLATE = mapOf(
+            WatchPreviewView.Style.DIGITAL to 1,
+            WatchPreviewView.Style.ANALOG to 3,
+            WatchPreviewView.Style.DOTS to 4,
+            WatchPreviewView.Style.MINIMAL to 5,
+            WatchPreviewView.Style.BOLD to 7,
+        )
+        val ACCENT_COLORS = intArrayOf(
+            0xFFFF5252.toInt(),
+            0xFFFFFFFF.toInt(),
+            0xFF448AFF.toInt(),
+            0xFF4CAF50.toInt(),
+            0xFFFFA726.toInt(),
+        )
     }
 }

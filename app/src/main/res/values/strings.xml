@@ -2,25 +2,48 @@
     <string name="app_name">OpenBoat</string>
     <string name="subtitle">Open watch faces for boAt / FitCloud Pro watches</string>
 
+    <!-- Watch connection -->
     <string name="section_watch">Watch</string>
     <string name="scan">Scan for watches</string>
     <string name="not_connected">Not connected</string>
+    <string name="watch_ready">READY</string>
     <string name="scan_done">%1$d watch(es) found</string>
     <string name="connected_to">Connected to %1$s</string>
     <string name="unnamed_device">Unnamed device</string>
 
-    <string name="custom_face">Custom watch face</string>
-    <string name="face_hint">Pick a photo, confirm your watch panel size, then upload. The photo is centre-cropped; hour, minute and second hands are drawn automatically. TouchGUI watches use the template flow below instead.</string>
-    <string name="choose_image">Choose background image</string>
+    <!-- Preview -->
+    <string name="section_preview">PREVIEW</string>
+    <string name="panel_unknown">Panel size unknown</string>
+    <string name="panel_info">%1$d × %2$d panel</string>
+    <string name="live_preview_hint">Live preview · updates every second</string>
     <string name="preview_description">Selected background preview</string>
-    <string name="width">Width</string>
-    <string name="height">Height</string>
-    <string name="pixel_type">Panel pixel format</string>
+    <string name="choose_photo_short">Photo</string>
+
+    <!-- Style library -->
+    <string name="section_library">LIBRARY</string>
+    <string name="style_digital">Digital</string>
+    <string name="style_analog">Analog</string>
+    <string name="style_dots">Dots</string>
+    <string name="style_minimal">Minimal</string>
+    <string name="style_bold">Bold</string>
+
+    <!-- Accent -->
+    <string name="section_accent">ACCENT</string>
+
+    <!-- Apply / upload -->
+    <string name="apply_to_watch">Apply to watch</string>
     <string name="build_upload">Build &amp; upload watch face</string>
     <string name="upload_touch">Upload photo watch face</string>
     <string name="percent">%1$d%%</string>
-    <string name="idle">Idle</string>
 
+    <!-- Source / template -->
+    <string name="section_source">PHOTO &amp; TEMPLATE</string>
+    <string name="apex_panel_title">Watch panel</string>
+    <string name="face_hint">Pick a photo, confirm your watch panel size, then upload. The photo is centre-cropped; hour, minute and second hands are drawn automatically.</string>
+    <string name="choose_image">Choose background image</string>
+    <string name="width">Width</string>
+    <string name="height">Height</string>
+    <string name="pixel_type">Panel pixel format</string>
     <string name="touch_title">TouchGUI watch (Wave Magma)</string>
     <string name="touch_info">%1$d × %2$d panel · protocol %3$d</string>
     <string name="touch_hint">This watch needs a template dial. OpenBoat patches your photo into the template and uploads it. Only use a template exported from your own watch or the vendor app.</string>
@@ -37,6 +60,14 @@
     <string name="invalid_colour">Colour must be RRGGBB or AARRGGBB</string>
     <string name="touch_handshake_failed">Connected, but the TouchGUI handshake failed</string>
 
+    <!-- Log -->
+    <string name="section_log">LOG</string>
+    <string name="idle">Idle</string>
+    <string name="copy_log">Copy log</string>
+    <string name="copied_log">Log copied to clipboard</string>
+    <string name="copy_failed">Could not copy the log</string>
+
+    <!-- Errors -->
     <string name="bluetooth_required">Bluetooth permissions are required to scan</string>
     <string name="enable_bluetooth">Please enable Bluetooth</string>
     <string name="no_watches">No watches found. Try again.</string>
@@ -51,9 +82,6 @@
     <string name="upload_rejected">The watch rejected the face (%1$s)</string>
     <string name="upload_failed">Upload failed: %1$s</string>
     <string name="build_failed">Could not build the watch face: %1$s</string>
-    <string name="copy_log">Copy log</string>
-    <string name="copied_log">Log copied to clipboard</string>
-    <string name="copy_failed">Could not copy the log</string>
 
     <string-array name="pixel_type_labels">
         <item>0 \u2013 RGB565 big-endian</item>

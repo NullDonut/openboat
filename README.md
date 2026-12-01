@@ -23,9 +23,14 @@ is an independent implementation of the on-air format.
   and covered by unit tests.
 * Android layer implements scanning, GATT connection, the Apex `user_wf` OTA
   upload, and the TouchGUI handshake/dial/file-transfer upload.
-* **Not yet verified against physical hardware.** The Apex panel size and pixel
-  format are entered manually; see [docs/PROTOCOL-APEX.md](docs/PROTOCOL-APEX.md)
-  and [docs/PROTOCOL-TOUCHGUI.md](docs/PROTOCOL-TOUCHGUI.md).
+* The TouchGUI path (including template extraction from the boAt app and the
+  photo upload) is confirmed working on a **boAt Wave Magma**. The Apex panel
+  size and pixel format are still entered manually and are not yet verified on
+  hardware; see [docs/PROTOCOL-APEX.md](docs/PROTOCOL-APEX.md) and
+  [docs/PROTOCOL-TOUCHGUI.md](docs/PROTOCOL-TOUCHGUI.md).
+* The UI shows a live clock preview, a style **LIBRARY** of dial previews and an
+  **ACCENT** colour picker. The previews are drawn on-device with Android
+  `Canvas`; no fonts or artwork are bundled.
 
 ## Building
 
@@ -48,9 +53,14 @@ gradle :app:testDebugUnitTest :app:assembleDebug
    tap **Build & upload watch face**.
 5. **TouchGUI watches (Wave Magma):** choose a photo, then either import a
    `.watch` template or tap **Use template from boAt app** to read a matching
-   template out of your own boAt Wearables installation. Finish with **Upload
-   photo watch face**; OpenBoat patches your photo into the template and
-   uploads it.
+   template out of your own boAt Wearables installation. Pick a time style from
+   the **LIBRARY** row and an **ACCENT** colour, then tap **Apply to watch**;
+   OpenBoat patches your photo into the template and uploads it.
+
+The large card at the top is a live preview of the selected photo and clock. The
+**LIBRARY** row shows one thumbnail per template time style and the **ACCENT**
+row sets the time-text colour. Both update the preview immediately and are
+applied on the next upload.
 
 ### Apex panel settings
 
@@ -91,6 +101,7 @@ app/src/main/java/com/openboat/app/
   ble/        GATT transports (Apex OTA + TouchGUI) and BLE scanner
   template/   reads a vendor template from the installed boAt app
   face/       photo -> background/hand layers
+  ui/         live clock preview and accent swatch views
   MainActivity.kt
 docs/PROTOCOL-APEX.md       Apex / user_wf notes
 docs/PROTOCOL-TOUCHGUI.md   TouchGUI / .watch notes
