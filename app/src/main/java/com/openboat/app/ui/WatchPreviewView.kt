@@ -274,7 +274,8 @@ class WatchPreviewView @JvmOverloads constructor(
         drawDotText(canvas, text, rect.centerX(), timeCenterY, pitch, accent)
 
         if (showDate) {
-            drawDate(canvas, rect.centerX(), timeCenterY + 3.6f * pitch, min(rect.width(), rect.height()))
+            val dateOffset = 3.5f * pitch + min(rect.width(), rect.height()) * 0.075f
+            drawDate(canvas, rect.centerX(), timeCenterY + dateOffset, min(rect.width(), rect.height()))
         }
     }
 
