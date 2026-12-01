@@ -76,6 +76,7 @@ class MainActivity : AppCompatActivity() {
 
     private var currentTimePosition = 7
     private var currentAccent: Int = 0xFFE5484D.toInt()
+    private var accentAnimator: ValueAnimator? = null
     private var currentTab = -1
     private val styleTiles = mutableListOf<Pair<Int, ItemStylePreviewBinding>>()
     private val accentSwatches = mutableListOf<Pair<Int, AccentSwatchView>>()
@@ -666,16 +667,17 @@ class MainActivity : AppCompatActivity() {
     private fun selectAccent(color: Int, animate: Boolean = true) {
         currentAccent = color
         accentSwatches.forEach { (swatchColor, swatch) ->
-            swatch.swatchSelected = swatchColor == color
+            swatch.setSelectedAnimated(swatchColor == color, animate)
         }
         binding.edtTouchColor.setText(String.format(Locale.US, "%06X", color and 0xFFFFFF))
 
+        accentAnimator?.cancel()
         val from = binding.clockPreview.accent
         if (!animate || from == color || !ValueAnimator.areAnimatorsEnabled()) {
             applyAccent(color)
             return
         }
-        ValueAnimator.ofObject(ArgbEvaluator(), from, color).apply {
+        accentAnimator = ValueAnimator.ofObject(ArgbEvaluator(), from, color).apply {
             duration = 240L
             interpolator = UiMotion.EASE
             addUpdateListener { applyAccent(it.animatedValue as Int) }

@@ -1,5 +1,6 @@
 package com.openboat.app.ui
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -24,11 +25,14 @@ class AccentSwatchView @JvmOverloads constructor(
             invalidate()
         }
 
-    var swatchSelected: Boolean = false
-        set(value) {
-            field = value
+    /** 0 = unselected, 1 = fully selected. Animated so the ring grows in. */
+    var selectionProgress: Float = 0f
+        private set(value) {
+            field = value.coerceIn(0f, 1f)
             invalidate()
         }
+
+    private var selectionAnimator: ValueAnimator? = null
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -50,10 +54,27 @@ class AccentSwatchView @JvmOverloads constructor(
         ringPaint.strokeWidth = density
         canvas.drawCircle(centerX, centerY, radius, ringPaint)
 
-        if (swatchSelected) {
+        if (selectionProgress > 0f) {
             ringPaint.color = Color.WHITE
-            ringPaint.strokeWidth = ringWidth
+            ringPaint.alpha = (255 * selectionProgress).toInt()
+            ringPaint.strokeWidth = ringWidth * (0.5f + 0.5f * selectionProgress)
             canvas.drawCircle(centerX, centerY, radius + ringWidth, ringPaint)
+        }
+    }
+
+    /** Grows or shrinks the selection ring, respecting the system animation scale. */
+    fun setSelectedAnimated(selected: Boolean, animate: Boolean = true) {
+        val target = if (selected) 1f else 0f
+        selectionAnimator?.cancel()
+        if (!animate || selectionProgress == target || !ValueAnimator.areAnimatorsEnabled()) {
+            selectionProgress = target
+            return
+        }
+        selectionAnimator = ValueAnimator.ofFloat(selectionProgress, target).apply {
+            duration = 220L
+            interpolator = UiMotion.EASE
+            addUpdateListener { selectionProgress = it.animatedValue as Float }
+            start()
         }
     }
 }
