@@ -260,9 +260,15 @@ class WatchPreviewView @JvmOverloads constructor(
                 drawDate(canvas, date, rect.left + 203f * sx, rect.top + 111.5f * sy, 79.1f * sx, Paint.Align.RIGHT)
             }
             else -> {
+                // Position 7 (stacked) and custom styles
                 drawText(canvas, hourText, rect.left + 122f * sx, rect.top + 113.7f * sy, 103f * sx, stackedTypeface, Paint.Align.CENTER)
                 drawText(canvas, minuteText, rect.left + 120.2f * sx, rect.top + 209f * sy, 101.3f * sx, stackedTypeface, Paint.Align.CENTER)
                 drawDate(canvas, date, rect.left + 119.6f * sx, rect.top + 252.5f * sy, 73f * sx, Paint.Align.CENTER)
+                
+                // Draw custom style overlays for positions 9, 10, 11
+                if (timePosition >= 9) {
+                    drawCustomStyleOverlay(canvas, rect, sx, sy, timePosition, hourText, minuteText, date)
+                }
             }
         }
     }
@@ -333,5 +339,54 @@ class WatchPreviewView @JvmOverloads constructor(
         const val PANEL_WIDTH = 240f
         const val PANEL_HEIGHT = 282f
         val TIME_POSITIONS = intArrayOf(1, 3, 4, 5, 7)
+        val CUSTOM_STYLE_POSITIONS = intArrayOf(9, 10, 11)
     }
 }
+
+
+    /** Draws additional elements for custom watchface styles (positions 9, 10, 11). */
+    private fun drawCustomStyleOverlay(canvas: Canvas, rect: RectF, sx: Float, sy: Float, position: Int, hourText: String, minuteText: String, date: String) {
+        when (position) {
+            9 -> {
+                // Nothing style - minimal text with no date
+                drawText(canvas, time, rect.left + 120f * sx, rect.top + 160f * sy, 120f * sx, stackedTypeface, Paint.Align.CENTER)
+            }
+            10 -> {
+                // Digital style - centered time with accent background
+                fillPaint.color = accent
+                fillPaint.alpha = 40 // 25% opacity accent background
+                val bgRect = RectF(rect.left + 40f * sx, rect.top + 140f * sy, rect.right - 40f * sx, rect.bottom - 40f * sy)
+                canvas.drawRoundRect(bgRect, 15f * sx, 15f * sy, fillPaint)
+                fillPaint.alpha = 255 // Reset opacity
+                drawText(canvas, time, rect.left + 120f * sx, rect.top + 190f * sy, 120f * sx, timeTypeface, Paint.Align.CENTER)
+            }
+            11 -> {
+                // Analog style - draw simple clock hands
+                val centerX = rect.left + 120f * sx
+                val centerY = rect.top + 160f * sy
+                val radius = 50f * sx
+                
+                // Hour hand
+                val hourAngle = (hour % 12) * 30f + minute * 0.5f - 90f
+                val hourX = centerX + Math.cos(Math.toRadians(hourAngle.toDouble())) * radius * 0.5f
+                val hourY = centerY + Math.sin(Math.toRadians(hourAngle.toDouble())) * radius * 0.5f
+                strokePaint.color = TIME_COLOR
+                strokePaint.strokeWidth = 4f * sx
+                canvas.drawLine(centerX, centerY, hourX.toFloat(), hourY.toFloat(), strokePaint)
+                
+                // Minute hand
+                val minuteAngle = minute * 6f - 90f
+                val minuteX = centerX + Math.cos(Math.toRadians(minuteAngle.toDouble())) * radius * 0.7f
+                val minuteY = centerY + Math.sin(Math.toRadians(minuteAngle.toDouble())) * radius * 0.7f
+                strokePaint.strokeWidth = 2f * sx
+                canvas.drawLine(centerX, centerY, minuteX.toFloat(), minuteY.toFloat(), strokePaint)
+                
+                // Center dot
+                fillPaint.color = accent
+                canvas.drawCircle(centerX, centerY, 4f * sx, fillPaint)
+                
+                // Date below
+                drawDate(canvas, date, centerX, rect.bottom - 30f * sy, 60f * sx, Paint.Align.CENTER)
+            }
+        }
+    }

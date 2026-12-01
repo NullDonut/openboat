@@ -590,7 +590,7 @@ class MainActivity : AppCompatActivity() {
     private fun buildStyleLibrary() {
         binding.styleRow.removeAllViews()
         styleTiles.clear()
-        TIME_POSITIONS.forEach { position ->
+        (TIME_POSITIONS + CUSTOM_STYLE_POSITIONS).forEach { position ->
             val item = ItemStylePreviewBinding.inflate(layoutInflater, binding.styleRow, false)
             item.thumbPreview.panelAspect = 240f / 282f
             item.thumbPreview.live = false
@@ -626,16 +626,21 @@ class MainActivity : AppCompatActivity() {
     private fun selectStyle(position: Int, animate: Boolean = true) {
         currentTimePosition = position
         styleTiles.forEach { (tilePosition, item) ->
-            item.thumbFrame.setBackgroundResource(
-                if (tilePosition == position) {
-                    R.drawable.bg_style_tile_selected
-                } else {
-                    R.drawable.bg_style_tile
-                },
-            )
+            val tileRes = if (tilePosition in CUSTOM_STYLE_POSITIONS) {
+                R.drawable.bg_custom_style_tile
+            } else if (tilePosition == position) {
+                R.drawable.bg_style_tile_selected
+            } else {
+                R.drawable.bg_style_tile
+            }
+            item.thumbFrame.setBackgroundResource(tileRes)
         }
-        val index = TIME_POSITIONS.indexOf(position)
-        if (index >= 0) binding.spTouchStyle.setSelection(index + 1)
+        
+        // Update spinner selection for real watch styles only
+        if (position in TIME_POSITIONS) {
+            val index = TIME_POSITIONS.indexOf(position)
+            if (index >= 0) binding.spTouchStyle.setSelection(index + 1)
+        }
 
         binding.clockPreview.animate().cancel()
         if (!animate || !ValueAnimator.areAnimatorsEnabled()) {
@@ -691,8 +696,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun styleLabel(position: Int): String {
-        val index = TIME_POSITIONS.indexOf(position).coerceAtLeast(0)
-        return getString(R.string.style_label, index + 1)
+        return when (position) {
+            in TIME_POSITIONS -> {
+                val index = TIME_POSITIONS.indexOf(position).coerceAtLeast(0)
+                getString(R.string.style_label, index + 1)
+            }
+            in CUSTOM_STYLE_POSITIONS -> {
+                val index = CUSTOM_STYLE_POSITIONS.indexOf(position) + TIME_POSITIONS.size + 1
+                getString(R.string.custom_style_label, index - TIME_POSITIONS.size)
+            }
+            else -> "Style $position"
+        }
     }
 
     // ------------------------------------------------------------ navigation
@@ -1301,6 +1315,8 @@ class MainActivity : AppCompatActivity() {
 
         /** The TouchGUI time positions the watch firmware exposes. */
         val TIME_POSITIONS = intArrayOf(1, 3, 4, 5, 7)
+        /** Custom watchface styles not present in the boAt app. */
+        val CUSTOM_STYLE_POSITIONS = intArrayOf(9, 10, 11)
         val TOUCH_STYLES = TIME_POSITIONS
         val ACCENT_COLORS = intArrayOf(
             0xFFE5484D.toInt(),
