@@ -908,31 +908,45 @@
         android:layout_height="1dp"
         android:background="@color/outline" />
 
-    <LinearLayout
+    <FrameLayout
         android:id="@+id/bottomNav"
         android:layout_width="match_parent"
         android:layout_height="62dp"
-        android:background="@color/bg"
-        android:orientation="horizontal">
+        android:background="@color/bg">
 
-        <TextView
-            android:id="@+id/navHome"
-            style="@style/NavLabel"
-            android:text="@string/nav_home" />
+        <LinearLayout
+            android:id="@+id/navRow"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/navHealth"
-            style="@style/NavLabel"
-            android:text="@string/nav_health" />
+            <TextView
+                android:id="@+id/navHome"
+                style="@style/NavLabel"
+                android:text="@string/nav_home" />
 
-        <TextView
-            android:id="@+id/navFaces"
-            style="@style/NavLabel"
-            android:text="@string/nav_faces" />
+            <TextView
+                android:id="@+id/navHealth"
+                style="@style/NavLabel"
+                android:text="@string/nav_health" />
 
-        <TextView
-            android:id="@+id/navDevice"
-            style="@style/NavLabel"
-            android:text="@string/nav_device" />
-    </LinearLayout>
+            <TextView
+                android:id="@+id/navFaces"
+                style="@style/NavLabel"
+                android:text="@string/nav_faces" />
+
+            <TextView
+                android:id="@+id/navDevice"
+                style="@style/NavLabel"
+                android:text="@string/nav_device" />
+        </LinearLayout>
+
+        <View
+            android:id="@+id/navIndicator"
+            android:layout_width="18dp"
+            android:layout_height="2dp"
+            android:layout_gravity="bottom|start"
+            android:layout_marginBottom="9dp"
+            android:background="@drawable/bg_nav_indicator" />
+    </FrameLayout>
 </LinearLayout>

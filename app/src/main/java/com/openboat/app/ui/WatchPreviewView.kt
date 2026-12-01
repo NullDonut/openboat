@@ -17,18 +17,21 @@ import android.view.View
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
-import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /**
- * Renders a live watch-face preview on an Android [Canvas]. The view draws the
- * selected photo cover-cropped into the watch panel aspect ratio (or a black
- * face when no photo is chosen), then overlays a clock. The clock is drawn in
- * code: a square pixel font for [Style.DOTS], vector hands for [Style.ANALOG],
- * and system typefaces for the rest. No fonts or vendor artwork are bundled.
+ * Renders the watch face for a TouchGUI dial on an Android [Canvas].
+ *
+ * The five time layouts are the ones the watch firmware actually exposes
+ * (`TimePosition` 1, 3, 4, 5 and 7). Their geometry was measured from the
+ * vendor's own style previews so the app shows the same arrangement the watch
+ * will render: top-left, centred, lower, top-right, and stacked thin digits.
+ * Everything is drawn in code - no vendor artwork or fonts are bundled.
+ *
+ * The photo is cover-cropped into the panel aspect ratio. The time is white and
+ * the date uses the accent colour, matching the app's accent picker.
  */
 class WatchPreviewView @JvmOverloads constructor(
     context: Context,
@@ -36,18 +39,16 @@ class WatchPreviewView @JvmOverloads constructor(
     defStyleAttr: Int = 0,
 ) : View(context, attrs, defStyleAttr) {
 
-    /** Time rendering style. Mirrors the template's style field where relevant. */
-    enum class Style { DIGITAL, ANALOG, DOTS, MINIMAL, BOLD }
-
     var photo: Bitmap? = null
         set(value) {
             field = value
             invalidate()
         }
 
-    var style: Style = Style.DOTS
+    /** TouchGUI `TimePosition`: 1, 3, 4, 5 or 7. Other values fall back to 7. */
+    var timePosition: Int = 7
         set(value) {
-            field = value
+            field = if (value in TIME_POSITIONS) value else 7
             invalidate()
         }
 
@@ -76,13 +77,7 @@ class WatchPreviewView @JvmOverloads constructor(
             invalidate()
         }
 
-    var showDate: Boolean = true
-        set(value) {
-            field = value
-            invalidate()
-        }
-
-    private var fixedMinuteOfDay: Int = 9 * 60 + 41
+    private var fixedMinuteOfDay: Int = 12 * 60 + 30
 
     /** Sets a static demo time for non-live previews. */
     fun setFixedTime(hour: Int, minute: Int) {
@@ -101,9 +96,16 @@ class WatchPreviewView @JvmOverloads constructor(
     private val filterPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        isSubpixelText = true
+    }
     private val rectF = RectF()
     private val path = Path()
+
+    private val timeTypeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+    private val stackedTypeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
+    private val dateTypeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -215,219 +217,100 @@ class WatchPreviewView @JvmOverloads constructor(
             canvas.drawRect(rect, fillPaint)
             fillPaint.shader = null
         }
-
-        // Gentle scrim so the clock stays legible over busy photos.
-        fillPaint.shader = LinearGradient(
-            rect.left,
-            rect.top,
-            rect.left,
-            rect.bottom,
-            intArrayOf(0x28000000, 0x14000000, 0x66000000),
-            floatArrayOf(0f, 0.45f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        canvas.drawRect(rect, fillPaint)
-        fillPaint.shader = null
     }
 
     // ------------------------------------------------------------------ clock
 
     private fun drawClock(canvas: Canvas, rect: RectF) {
-        val calendar = Calendar.getInstance()
+        val now = Calendar.getInstance()
         val hour: Int
         val minute: Int
-        val second: Int
         if (live) {
-            hour = calendar.get(Calendar.HOUR_OF_DAY)
-            minute = calendar.get(Calendar.MINUTE)
-            second = calendar.get(Calendar.SECOND)
+            hour = now.get(Calendar.HOUR_OF_DAY)
+            minute = now.get(Calendar.MINUTE)
         } else {
             hour = fixedMinuteOfDay / 60
             minute = fixedMinuteOfDay % 60
-            second = 0
         }
 
-        when (style) {
-            Style.DOTS -> drawDotsClock(canvas, rect, hour, minute)
-            Style.DIGITAL -> drawTextClock(canvas, rect, hour, minute, bold = false)
-            Style.BOLD -> drawTextClock(canvas, rect, hour, minute, bold = true)
-            Style.MINIMAL -> drawMinimalClock(canvas, rect, hour, minute)
-            Style.ANALOG -> drawAnalogClock(canvas, rect, hour, minute, second)
+        // Geometry is expressed in the watch panel's own 240x282 space, then
+        // scaled to the measured rect.
+        val sx = rect.width() / PANEL_WIDTH
+        val sy = rect.height() / PANEL_HEIGHT
+        val time = String.format(Locale.US, "%02d:%02d", hour, minute)
+        val hourText = String.format(Locale.US, "%02d", hour)
+        val minuteText = String.format(Locale.US, "%02d", minute)
+        val date = dateText()
+
+        when (timePosition) {
+            1 -> {
+                drawText(canvas, time, rect.left + 40f * sx, rect.top + 73f * sy, 112.6f * sx, timeTypeface, Paint.Align.LEFT)
+                drawDate(canvas, date, rect.left + 39.1f * sx, rect.top + 111.5f * sy, 79.1f * sx, Paint.Align.LEFT)
+            }
+            3 -> {
+                drawText(canvas, time, rect.left + 119.8f * sx, rect.top + 73f * sy, 112.6f * sx, timeTypeface, Paint.Align.CENTER)
+                drawDate(canvas, date, rect.left + 120.4f * sx, rect.top + 111.5f * sy, 79.1f * sx, Paint.Align.CENTER)
+            }
+            4 -> {
+                drawDate(canvas, date, rect.left + 120.4f * sx, rect.top + 175.9f * sy, 79.1f * sx, Paint.Align.CENTER)
+                drawText(canvas, time, rect.left + 122.4f * sx, rect.top + 234.1f * sy, 112.6f * sx, timeTypeface, Paint.Align.CENTER)
+            }
+            5 -> {
+                drawText(canvas, time, rect.left + 200.9f * sx, rect.top + 73f * sy, 112.6f * sx, timeTypeface, Paint.Align.RIGHT)
+                drawDate(canvas, date, rect.left + 203f * sx, rect.top + 111.5f * sy, 79.1f * sx, Paint.Align.RIGHT)
+            }
+            else -> {
+                drawText(canvas, hourText, rect.left + 122f * sx, rect.top + 113.7f * sy, 103f * sx, stackedTypeface, Paint.Align.CENTER)
+                drawText(canvas, minuteText, rect.left + 120.2f * sx, rect.top + 209f * sy, 101.3f * sx, stackedTypeface, Paint.Align.CENTER)
+                drawDate(canvas, date, rect.left + 119.6f * sx, rect.top + 252.5f * sy, 73f * sx, Paint.Align.CENTER)
+            }
         }
     }
 
-    private fun timeText(hour: Int, minute: Int): String =
-        String.format(Locale.US, "%02d:%02d", hour, minute)
+    private fun drawText(
+        canvas: Canvas,
+        text: String,
+        x: Float,
+        baseline: Float,
+        targetWidth: Float,
+        typeface: Typeface,
+        align: Paint.Align,
+    ) {
+        textPaint.typeface = typeface
+        textPaint.color = TIME_COLOR
+        textPaint.letterSpacing = 0f
+        textPaint.textAlign = align
+        textPaint.textSize = fittedSize(text, targetWidth)
+        canvas.drawText(text, x, baseline, textPaint)
+    }
+
+    private fun drawDate(
+        canvas: Canvas,
+        text: String,
+        x: Float,
+        baseline: Float,
+        targetWidth: Float,
+        align: Paint.Align,
+    ) {
+        textPaint.typeface = dateTypeface
+        textPaint.color = accent
+        textPaint.letterSpacing = 0.02f
+        textPaint.textAlign = align
+        // Size the date from a fixed sample so shorter dates do not grow.
+        textPaint.textSize = fittedSize("MON 04", targetWidth)
+        canvas.drawText(text, x, baseline, textPaint)
+    }
+
+    /** Picks the text size that makes [sample] measure [targetWidth] wide. */
+    private fun fittedSize(sample: String, targetWidth: Float): Float {
+        textPaint.textSize = 100f
+        val measured = textPaint.measureText(sample)
+        return if (measured > 0f) 100f * targetWidth / measured else 100f
+    }
 
     private fun dateText(): String =
-        SimpleDateFormat("EEE dd MMM", Locale.US).format(Calendar.getInstance().time)
+        SimpleDateFormat("EEE dd", Locale.US).format(Calendar.getInstance().time)
             .uppercase(Locale.US)
-
-    private fun drawDotsClock(canvas: Canvas, rect: RectF, hour: Int, minute: Int) {
-        // Stacked like the home-screen clock: hours over minutes, with the date
-        // underneath. Drawing it on one line in a portrait panel leaves the face
-        // mostly empty and makes the preview look nothing like the dial.
-        val lines = listOf(
-            String.format(Locale.US, "%02d", hour),
-            String.format(Locale.US, "%02d", minute),
-        )
-        val columns = lines.maxOf { PixelFont.columns(it) }.coerceAtLeast(1)
-        val gapRows = 2
-        val rows = 7 * lines.size + (lines.size - 1) * gapRows
-        val pitch = min(rect.width() * 0.72f / columns, rect.height() * 0.64f / rows)
-        val blockHeight = rows * pitch
-        val blockTop = rect.centerY() - blockHeight / 2f -
-            if (showDate) rect.height() * 0.04f else 0f
-
-        var top = blockTop
-        for (line in lines) {
-            val lineWidth = PixelFont.columns(line) * pitch
-            PixelFont.draw(
-                canvas,
-                line,
-                rect.centerX() - lineWidth / 2f,
-                top,
-                pitch,
-                TIME_COLOR,
-                fillPaint,
-            )
-            top += (7 + gapRows) * pitch
-        }
-
-        if (showDate) {
-            val dateCenterY = blockTop + blockHeight + min(rect.width(), rect.height()) * 0.085f
-            drawDate(canvas, rect.centerX(), dateCenterY, min(rect.width(), rect.height()))
-        }
-    }
-
-    private fun drawTextClock(canvas: Canvas, rect: RectF, hour: Int, minute: Int, bold: Boolean) {
-        textPaint.typeface = Typeface.create(
-            if (bold) "sans-serif-black" else "sans-serif-light",
-            Typeface.NORMAL,
-        )
-        textPaint.color = TIME_COLOR
-        textPaint.letterSpacing = 0.02f
-        textPaint.textSize = min(rect.width(), rect.height()) * (if (bold) 0.34f else 0.30f)
-        textPaint.setShadowLayer(rect.width() * 0.02f, 0f, rect.width() * 0.006f, 0x99000000.toInt())
-        val text = timeText(hour, minute)
-        val centerY = rect.centerY() - if (showDate) rect.height() * 0.05f else 0f
-        drawCenteredText(canvas, text, rect.centerX(), centerY, textPaint)
-
-        if (showDate) {
-            drawDate(canvas, rect.centerX(), centerY + textPaint.textSize * 0.86f, min(rect.width(), rect.height()))
-        }
-        textPaint.clearShadowLayer()
-    }
-
-    private fun drawMinimalClock(canvas: Canvas, rect: RectF, hour: Int, minute: Int) {
-        textPaint.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-        textPaint.color = TIME_COLOR
-        textPaint.letterSpacing = 0.18f
-        textPaint.textSize = min(rect.width(), rect.height()) * 0.17f
-        textPaint.setShadowLayer(rect.width() * 0.02f, 0f, rect.width() * 0.005f, 0x99000000.toInt())
-        val text = timeText(hour, minute)
-        val baselineCenter = rect.centerY() + rect.height() * 0.16f
-        drawCenteredText(canvas, text, rect.centerX(), baselineCenter, textPaint)
-        textPaint.clearShadowLayer()
-
-        val barWidth = rect.width() * 0.22f
-        val barHeight = max(2f, rect.height() * 0.008f)
-        fillPaint.color = accent
-        fillPaint.shader = null
-        val barRect = RectF(
-            rect.centerX() - barWidth / 2f,
-            baselineCenter - textPaint.textSize * 0.72f - barHeight,
-            rect.centerX() + barWidth / 2f,
-            baselineCenter - textPaint.textSize * 0.72f,
-        )
-        canvas.drawRoundRect(barRect, barHeight / 2f, barHeight / 2f, fillPaint)
-
-        if (showDate) {
-            drawDate(canvas, rect.centerX(), baselineCenter + textPaint.textSize * 0.92f, min(rect.width(), rect.height()))
-        }
-    }
-
-    private fun drawAnalogClock(canvas: Canvas, rect: RectF, hour: Int, minute: Int, second: Int) {
-        fillPaint.shader = null
-        val centerX = rect.centerX()
-        val centerY = rect.centerY()
-        val radius = min(rect.width(), rect.height()) * (if (showDate) 0.34f else 0.40f)
-
-        strokePaint.color = 0x59FFFFFF
-        strokePaint.strokeWidth = max(1.5f, radius * 0.02f)
-        canvas.drawCircle(centerX, centerY, radius, strokePaint)
-
-        for (tick in 0 until 12) {
-            val angle = Math.toRadians((tick * 30 - 90).toDouble())
-            val outer = radius * 0.94f
-            val inner = if (tick % 3 == 0) radius * 0.80f else radius * 0.87f
-            strokePaint.color = 0x8CFFFFFF.toInt()
-            strokePaint.strokeWidth = if (tick % 3 == 0) radius * 0.035f else radius * 0.018f
-            canvas.drawLine(
-                centerX + (cos(angle) * inner).toFloat(),
-                centerY + (sin(angle) * inner).toFloat(),
-                centerX + (cos(angle) * outer).toFloat(),
-                centerY + (sin(angle) * outer).toFloat(),
-                strokePaint,
-            )
-        }
-
-        val hourAngle = ((hour % 12) + minute / 60f) * 30f - 90f
-        val minuteAngle = minute * 6f - 90f
-        val secondAngle = second * 6f - 90f
-
-        drawHand(canvas, centerX, centerY, hourAngle, radius * 0.50f, radius * 0.055f, TIME_COLOR)
-        drawHand(canvas, centerX, centerY, minuteAngle, radius * 0.72f, radius * 0.040f, TIME_COLOR)
-        drawHand(canvas, centerX, centerY, secondAngle, radius * 0.82f, radius * 0.014f, accent)
-
-        fillPaint.color = accent
-        canvas.drawCircle(centerX, centerY, radius * 0.045f, fillPaint)
-
-        if (showDate) {
-            drawDate(canvas, centerX, centerY + radius * 1.30f, min(rect.width(), rect.height()))
-        }
-    }
-
-    private fun drawHand(
-        canvas: Canvas,
-        centerX: Float,
-        centerY: Float,
-        degrees: Float,
-        length: Float,
-        width: Float,
-        color: Int,
-    ) {
-        val angle = Math.toRadians(degrees.toDouble())
-        strokePaint.color = color
-        strokePaint.strokeWidth = width
-        strokePaint.strokeCap = Paint.Cap.ROUND
-        canvas.drawLine(
-            centerX,
-            centerY,
-            centerX + (cos(angle) * length).toFloat(),
-            centerY + (sin(angle) * length).toFloat(),
-            strokePaint,
-        )
-        strokePaint.strokeCap = Paint.Cap.BUTT
-    }
-
-    private fun drawDate(canvas: Canvas, centerX: Float, centerY: Float, shortSide: Float) {
-        textPaint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        textPaint.color = accent
-        textPaint.letterSpacing = 0.28f
-        textPaint.textSize = shortSide * 0.058f
-        textPaint.clearShadowLayer()
-        textPaint.setShadowLayer(shortSide * 0.02f, 0f, shortSide * 0.006f, 0x99000000.toInt())
-        drawCenteredText(canvas, dateText(), centerX, centerY, textPaint)
-        textPaint.clearShadowLayer()
-    }
-
-    private fun drawCenteredText(canvas: Canvas, text: String, centerX: Float, centerY: Float, paint: Paint) {
-        val textWidth = paint.measureText(text)
-        val metrics = paint.fontMetrics
-        val baseline = centerY - (metrics.ascent + metrics.descent) / 2f
-        canvas.drawText(text, centerX - textWidth / 2f, baseline, paint)
-    }
 
     // ----------------------------------------------------------------- border
 
@@ -447,5 +330,8 @@ class WatchPreviewView @JvmOverloads constructor(
 
     private companion object {
         const val TIME_COLOR = 0xFFF4F4F4.toInt()
+        const val PANEL_WIDTH = 240f
+        const val PANEL_HEIGHT = 282f
+        val TIME_POSITIONS = intArrayOf(1, 3, 4, 5, 7)
     }
 }

@@ -1,6 +1,8 @@
 package com.openboat.app
 
 import android.Manifest
+import android.animation.ArgbEvaluator
+import android.animation.ValueAnimator
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -20,6 +22,10 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnLayout
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.openboat.app.ble.ApexBleTransport
@@ -39,6 +45,7 @@ import com.openboat.app.protocol.TouchGuiProtocol
 import com.openboat.app.protocol.WatchTemplate
 import com.openboat.app.template.BoAtTemplateSource
 import com.openboat.app.ui.AccentSwatchView
+import com.openboat.app.ui.UiMotion
 import com.openboat.app.ui.WatchPreviewView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -67,9 +74,10 @@ class MainActivity : AppCompatActivity() {
     private var touchInfo: TouchGuiProtocol.DeviceInfo? = null
     private var touchWatchName: String? = null
 
-    private var currentStyle = WatchPreviewView.Style.DOTS
+    private var currentTimePosition = 7
     private var currentAccent: Int = 0xFFE5484D.toInt()
-    private val styleTiles = mutableListOf<Pair<WatchPreviewView.Style, ItemStylePreviewBinding>>()
+    private var currentTab = -1
+    private val styleTiles = mutableListOf<Pair<Int, ItemStylePreviewBinding>>()
     private val accentSwatches = mutableListOf<Pair<Int, AccentSwatchView>>()
 
     private val logBuilder = StringBuilder()
@@ -107,6 +115,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        applyEdgeToEdge()
 
         val labels = ArrayAdapter.createFromResource(
             this,
@@ -131,7 +140,43 @@ class MainActivity : AppCompatActivity() {
         binding.btnSyncNow.setOnClickListener { syncNow() }
         binding.btnFindWatch.setOnClickListener { findWatch() }
 
+        UiMotion.pressAll(
+            binding.btnSyncNow,
+            binding.btnFindWatch,
+            binding.btnScan,
+            binding.btnUpload,
+            binding.btnPickImage,
+            binding.btnPickTemplate,
+            binding.btnBoatTemplate,
+            binding.btnCopyLog,
+        )
+
         log("OpenBoat ready")
+    }
+
+    /**
+     * Draws behind the system bars (Android 15 enforces this) and then pads the
+     * root by the real status/navigation/cutout insets. Without this the clock
+     * sat under the status bar and the bottom nav under the gesture pill.
+     */
+    private fun applyEdgeToEdge() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+            )
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        ViewCompat.requestApplyInsets(binding.root)
     }
 
     override fun onDestroy() {
@@ -515,9 +560,10 @@ class MainActivity : AppCompatActivity() {
             template.screenWidth,
             template.screenHeight,
         )
-        STYLE_TO_TEMPLATE.entries.firstOrNull { it.value == template.style }?.key?.let {
-            selectStyle(it)
-        }
+        selectStyle(
+            if (template.style in TIME_POSITIONS) template.style else 1,
+            animate = false,
+        )
         log(
             "Template loaded from $source: ${template.screenWidth}x${template.screenHeight}, " +
                 "${template.images.size} image(s), ${bytes.size} bytes, " +
@@ -531,26 +577,31 @@ class MainActivity : AppCompatActivity() {
         binding.homeClock.stackedClock = true
         binding.homeClock.live = true
         binding.clockPreview.panelAspect = 240f / 282f
-        binding.clockPreview.showDate = true
         binding.clockPreview.live = true
-        binding.clockPreview.style = currentStyle
+        binding.clockPreview.timePosition = currentTimePosition
         binding.clockPreview.accent = currentAccent
         buildStyleLibrary()
         buildAccentRow()
-        selectStyle(currentStyle)
-        selectAccent(currentAccent)
+        selectStyle(currentTimePosition, animate = false)
+        selectAccent(currentAccent, animate = false)
     }
 
     private fun buildStyleLibrary() {
         binding.styleRow.removeAllViews()
         styleTiles.clear()
-        STYLE_ORDER.forEach { style ->
+        TIME_POSITIONS.forEach { position ->
             val item = ItemStylePreviewBinding.inflate(layoutInflater, binding.styleRow, false)
-            item.thumbIcon.style = style
-            item.thumbIcon.contentDescription = styleLabel(style)
-            item.root.setOnClickListener { selectStyle(style) }
-            binding.styleRow.addView(item.root)
-            styleTiles.add(style to item)
+            item.thumbPreview.panelAspect = 240f / 282f
+            item.thumbPreview.live = false
+            item.thumbPreview.setFixedTime(12, 30)
+            item.thumbPreview.timePosition = position
+            item.thumbPreview.accent = currentAccent
+            item.thumbLabel.text = styleLabel(position)
+            item.thumbRoot.contentDescription =
+                getString(R.string.style_description, styleLabel(position))
+            item.thumbRoot.setOnClickListener { selectStyle(position) }
+            binding.styleRow.addView(item.thumbRoot)
+            styleTiles.add(position to item)
         }
     }
 
@@ -571,41 +622,76 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun selectStyle(style: WatchPreviewView.Style) {
-        currentStyle = style
-        binding.clockPreview.style = style
-        styleTiles.forEach { (tileStyle, item) ->
+    private fun selectStyle(position: Int, animate: Boolean = true) {
+        currentTimePosition = position
+        styleTiles.forEach { (tilePosition, item) ->
             item.thumbFrame.setBackgroundResource(
-                if (tileStyle == style) {
+                if (tilePosition == position) {
                     R.drawable.bg_style_tile_selected
                 } else {
                     R.drawable.bg_style_tile
                 },
             )
         }
-        val templateStyle = STYLE_TO_TEMPLATE[style]
-        val position = templateStyle?.let { TOUCH_STYLES.indexOf(it) } ?: -1
-        if (position >= 0) binding.spTouchStyle.setSelection(position + 1)
+        val index = TIME_POSITIONS.indexOf(position)
+        if (index >= 0) binding.spTouchStyle.setSelection(index + 1)
+
+        binding.clockPreview.animate().cancel()
+        if (!animate || !ValueAnimator.areAnimatorsEnabled()) {
+            binding.clockPreview.timePosition = position
+            binding.clockPreview.alpha = 1f
+            binding.clockPreview.scaleX = 1f
+            binding.clockPreview.scaleY = 1f
+            return
+        }
+        binding.clockPreview.animate()
+            .alpha(0f)
+            .scaleX(0.985f)
+            .scaleY(0.985f)
+            .setDuration(110L)
+            .setInterpolator(UiMotion.EASE)
+            .withEndAction {
+                binding.clockPreview.timePosition = position
+                binding.clockPreview.animate()
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(220L)
+                    .setInterpolator(UiMotion.EASE)
+                    .start()
+            }
+            .start()
     }
 
-    private fun selectAccent(color: Int) {
+    private fun selectAccent(color: Int, animate: Boolean = true) {
         currentAccent = color
-        binding.clockPreview.accent = color
         accentSwatches.forEach { (swatchColor, swatch) ->
             swatch.swatchSelected = swatchColor == color
         }
         binding.edtTouchColor.setText(String.format(Locale.US, "%06X", color and 0xFFFFFF))
+
+        val from = binding.clockPreview.accent
+        if (!animate || from == color || !ValueAnimator.areAnimatorsEnabled()) {
+            applyAccent(color)
+            return
+        }
+        ValueAnimator.ofObject(ArgbEvaluator(), from, color).apply {
+            duration = 240L
+            interpolator = UiMotion.EASE
+            addUpdateListener { applyAccent(it.animatedValue as Int) }
+            start()
+        }
     }
 
-    private fun styleLabel(style: WatchPreviewView.Style): String = getString(
-        when (style) {
-            WatchPreviewView.Style.DIGITAL -> R.string.style_digital
-            WatchPreviewView.Style.ANALOG -> R.string.style_analog
-            WatchPreviewView.Style.DOTS -> R.string.style_dots
-            WatchPreviewView.Style.MINIMAL -> R.string.style_minimal
-            WatchPreviewView.Style.BOLD -> R.string.style_bold
-        },
-    )
+    private fun applyAccent(color: Int) {
+        binding.clockPreview.accent = color
+        styleTiles.forEach { (_, item) -> item.thumbPreview.accent = color }
+    }
+
+    private fun styleLabel(position: Int): String {
+        val index = TIME_POSITIONS.indexOf(position).coerceAtLeast(0)
+        return getString(R.string.style_label, index + 1)
+    }
 
     // ------------------------------------------------------------ navigation
 
@@ -614,20 +700,85 @@ class MainActivity : AppCompatActivity() {
         binding.navHealth.setOnClickListener { showTab(TAB_HEALTH) }
         binding.navFaces.setOnClickListener { showTab(TAB_FACES) }
         binding.navDevice.setOnClickListener { showTab(TAB_DEVICE) }
-        showTab(TAB_HOME)
+        showTab(TAB_HOME, animate = false)
     }
 
-    private fun showTab(tab: Int) {
-        binding.screenHome.visibility = if (tab == TAB_HOME) View.VISIBLE else View.GONE
-        binding.screenHealth.visibility = if (tab == TAB_HEALTH) View.VISIBLE else View.GONE
-        binding.screenFaces.visibility = if (tab == TAB_FACES) View.VISIBLE else View.GONE
-        binding.screenDevice.visibility = if (tab == TAB_DEVICE) View.VISIBLE else View.GONE
+    private fun showTab(tab: Int, animate: Boolean = true) {
+        if (tab == currentTab) return
+        val screens = listOf(
+            binding.screenHome,
+            binding.screenHealth,
+            binding.screenFaces,
+            binding.screenDevice,
+        )
+        val incoming = screens.getOrNull(tab) ?: return
+        val outgoing = screens.getOrNull(currentTab)
+        currentTab = tab
+        updateNav(tab, animate)
+
+        if (!animate || !ValueAnimator.areAnimatorsEnabled()) {
+            screens.forEach { screen ->
+                screen.animate().cancel()
+                screen.visibility = if (screen === incoming) View.VISIBLE else View.GONE
+                screen.alpha = 1f
+                screen.translationY = 0f
+            }
+            return
+        }
+
+        outgoing?.let { UiMotion.exit(it) }
+        UiMotion.enter(incoming)
+    }
+
+    private fun updateNav(tab: Int, animate: Boolean) {
+        val labels = listOf(
+            binding.navHome,
+            binding.navHealth,
+            binding.navFaces,
+            binding.navDevice,
+        )
         val active = ContextCompat.getColor(this, R.color.text_primary)
         val inactive = ContextCompat.getColor(this, R.color.text_secondary)
-        binding.navHome.setTextColor(if (tab == TAB_HOME) active else inactive)
-        binding.navHealth.setTextColor(if (tab == TAB_HEALTH) active else inactive)
-        binding.navFaces.setTextColor(if (tab == TAB_FACES) active else inactive)
-        binding.navDevice.setTextColor(if (tab == TAB_DEVICE) active else inactive)
+        labels.forEachIndexed { index, label ->
+            val color = if (index == tab) active else inactive
+            if (animate) {
+                UiMotion.animateTextColor(label, color)
+                label.animate().alpha(if (index == tab) 1f else 0.78f)
+                    .setDuration(220L)
+                    .setInterpolator(UiMotion.EASE)
+                    .start()
+            } else {
+                label.setTextColor(color)
+                label.alpha = if (index == tab) 1f else 0.78f
+            }
+        }
+
+        moveIndicator(tab, animate)
+    }
+
+    private fun moveIndicator(tab: Int, animate: Boolean) {
+        if (binding.navRow.width == 0) {
+            binding.navRow.doOnLayout { moveIndicator(tab, animate = false) }
+            return
+        }
+        val labels = listOf(
+            binding.navHome,
+            binding.navHealth,
+            binding.navFaces,
+            binding.navDevice,
+        )
+        val target = labels.getOrNull(tab) ?: return
+        val targetX = target.left + target.width / 2f - binding.navIndicator.width / 2f
+        if (animate) {
+            binding.navIndicator.animate()
+                .x(targetX)
+                .setDuration(280L)
+                .setInterpolator(UiMotion.EASE)
+                .start()
+        } else {
+            binding.navIndicator.animate().cancel()
+            binding.navIndicator.x = targetX
+        }
     }
 
     // ------------------------------------------------------------ home/health
@@ -1146,21 +1297,9 @@ class MainActivity : AppCompatActivity() {
             chart = intArrayOf(7, 9, 8, 6, 10, 9, 11),
         )
 
-        val TOUCH_STYLES = intArrayOf(1, 3, 4, 5, 7)
-        val STYLE_ORDER = listOf(
-            WatchPreviewView.Style.DIGITAL,
-            WatchPreviewView.Style.ANALOG,
-            WatchPreviewView.Style.BOLD,
-            WatchPreviewView.Style.DOTS,
-            WatchPreviewView.Style.MINIMAL,
-        )
-        val STYLE_TO_TEMPLATE = mapOf(
-            WatchPreviewView.Style.DIGITAL to 1,
-            WatchPreviewView.Style.ANALOG to 3,
-            WatchPreviewView.Style.DOTS to 4,
-            WatchPreviewView.Style.MINIMAL to 5,
-            WatchPreviewView.Style.BOLD to 7,
-        )
+        /** The TouchGUI time positions the watch firmware exposes. */
+        val TIME_POSITIONS = intArrayOf(1, 3, 4, 5, 7)
+        val TOUCH_STYLES = TIME_POSITIONS
         val ACCENT_COLORS = intArrayOf(
             0xFFE5484D.toInt(),
             0xFFFFFFFF.toInt(),

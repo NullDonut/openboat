@@ -29,9 +29,10 @@ is an independent implementation of the on-air format.
   hardware; see [docs/PROTOCOL-APEX.md](docs/PROTOCOL-APEX.md) and
   [docs/PROTOCOL-TOUCHGUI.md](docs/PROTOCOL-TOUCHGUI.md).
 * The UI is a four-screen shell — **HOME / HEALTH / FACES / DEVICE** — with a
-  near-black theme. The clock previews, the FACES library tiles and the health
-  chart are drawn on-device with Android `Canvas`; no fonts, vendor templates or
-  artwork are bundled. Health and battery values are sample data.
+  near-black theme, edge-to-edge system bars and iOS-style motion. The clock
+  previews, the FACES library tiles and the health chart are drawn on-device
+  with Android `Canvas`; no fonts, vendor templates or artwork are bundled.
+  Health and battery values are sample data.
 
 ## Building
 
@@ -55,9 +56,10 @@ gradle :app:testDebugUnitTest :app:assembleDebug
    tap **Build & upload watch face** (in **FACES**).
 5. **TouchGUI watches (Wave Magma):** choose a photo, then either import a
    `.watch` template or tap **Use template from boAt app** to read a matching
-   template out of your own boAt Wearables installation. Pick a time style from
-   **LIBRARY** and an **ACCENT** colour, then tap **Apply to watch**; OpenBoat
-   patches your photo into the template and uploads it.
+   template out of your own boAt Wearables installation. Pick one of the five
+   real TouchGUI time layouts from **LIBRARY** and an **ACCENT** colour, then tap
+   **Apply to watch**; OpenBoat patches your photo into the template and uploads
+   it.
 
 **HOME** shows the local time as a stacked pixel clock, sample battery/steps and
 **Sync now** / **Find watch** shortcuts. **HEALTH** shows sample day/week/month
@@ -66,9 +68,27 @@ library and the accent picker. **DEVICE** holds scanning, the template picker,
 the Apex panel settings and the log.
 
 The preview on **FACES** is live: it shows the selected photo (or a black face)
-with the chosen clock style and accent. **LIBRARY** tiles are drawn icons, not
-thumbnails; both the library and **ACCENT** update the preview immediately and
-are applied on the next upload.
+with the chosen time layout and accent. **LIBRARY** tiles are mini previews of
+the real TouchGUI layouts — `TimePosition` 1, 3, 4, 5 and 7, which are the only
+time styles the watch firmware exposes — not invented clock designs:
+
+| Tile | `TimePosition` | Layout |
+|------|----------------|--------|
+| STYLE 1 | `1` | time and date in the upper left |
+| STYLE 2 | `3` | time and date centred near the top |
+| STYLE 3 | `4` | date above, time in the lower half |
+| STYLE 4 | `5` | time and date in the upper right |
+| STYLE 5 | `7` | thin stacked hour and minute, date below |
+
+The geometry follows the vendor's own style previews; the artwork itself is
+redrawn in code. Both the library and **ACCENT** update the preview immediately
+with a cross-fade and are applied on the next upload. The app also animates tab
+changes, the bottom-nav indicator, button presses and accent colours, and it
+respects the system "remove animations" setting.
+
+The window is edge-to-edge on modern Android: content is padded by the real
+status-bar, navigation-bar and display-cutout insets, so the clock is no longer
+hidden under the status bar and the nav is clear of the gesture pill.
 
 ### Apex panel settings
 
@@ -109,7 +129,7 @@ app/src/main/java/com/openboat/app/
   ble/        GATT transports (Apex OTA + TouchGUI) and BLE scanner
   template/   reads a vendor template from the installed boAt app
   face/       photo -> background/hand layers
-  ui/         Canvas clock preview, pixel font, style icons and health chart
+  ui/         Canvas watch preview, pixel font, accent swatches, motion helpers
   MainActivity.kt
 docs/PROTOCOL-APEX.md       Apex / user_wf notes
 docs/PROTOCOL-TOUCHGUI.md   TouchGUI / .watch notes

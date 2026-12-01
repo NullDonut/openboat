@@ -26,11 +26,8 @@
     <string name="sync_unavailable">Syncing health data is not implemented yet</string>
 
     <!-- Style library -->
-    <string name="style_digital">Digital</string>
-    <string name="style_analog">Analog</string>
-    <string name="style_bold">Bold</string>
-    <string name="style_dots">Dots</string>
-    <string name="style_minimal">Minimal</string>
+    <string name="style_label">STYLE %1$d</string>
+    <string name="style_description">%1$s watch face</string>
 
     <!-- Health -->
     <string name="tab_day">DAY</string>
