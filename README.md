@@ -28,9 +28,10 @@ is an independent implementation of the on-air format.
   size and pixel format are still entered manually and are not yet verified on
   hardware; see [docs/PROTOCOL-APEX.md](docs/PROTOCOL-APEX.md) and
   [docs/PROTOCOL-TOUCHGUI.md](docs/PROTOCOL-TOUCHGUI.md).
-* The UI shows a live clock preview, a style **LIBRARY** of dial previews and an
-  **ACCENT** colour picker. The previews are drawn on-device with Android
-  `Canvas`; no fonts or artwork are bundled.
+* The UI is a four-screen shell — **HOME / HEALTH / FACES / DEVICE** — with a
+  near-black theme. The clock previews, the FACES library tiles and the health
+  chart are drawn on-device with Android `Canvas`; no fonts, vendor templates or
+  artwork are bundled. Health and battery values are sample data.
 
 ## Building
 
@@ -46,21 +47,28 @@ gradle :app:testDebugUnitTest :app:assembleDebug
 ## Using the app
 
 1. Install the debug APK from the latest Actions run.
-2. Tap **Scan for watches**, grant Bluetooth permissions and wait ~12 s.
+2. Open the **DEVICE** tab, tap **Scan for watches**, grant Bluetooth permissions
+   and wait ~12 s.
 3. Pick your watch from the list. OpenBoat detects the stack from the
    advertised services/manufacturer data.
 4. **Apex watches:** choose a photo, set the panel size and pixel format, then
-   tap **Build & upload watch face**.
+   tap **Build & upload watch face** (in **FACES**).
 5. **TouchGUI watches (Wave Magma):** choose a photo, then either import a
    `.watch` template or tap **Use template from boAt app** to read a matching
    template out of your own boAt Wearables installation. Pick a time style from
-   the **LIBRARY** row and an **ACCENT** colour, then tap **Apply to watch**;
-   OpenBoat patches your photo into the template and uploads it.
+   **LIBRARY** and an **ACCENT** colour, then tap **Apply to watch**; OpenBoat
+   patches your photo into the template and uploads it.
 
-The large card at the top is a live preview of the selected photo and clock. The
-**LIBRARY** row shows one thumbnail per template time style and the **ACCENT**
-row sets the time-text colour. Both update the preview immediately and are
-applied on the next upload.
+**HOME** shows the local time as a stacked pixel clock, sample battery/steps and
+**Sync now** / **Find watch** shortcuts. **HEALTH** shows sample day/week/month
+statistics with a dot chart. **FACES** holds the live preview, the style
+library and the accent picker. **DEVICE** holds scanning, the template picker,
+the Apex panel settings and the log.
+
+The preview on **FACES** is live: it shows the selected photo (or a black face)
+with the chosen clock style and accent. **LIBRARY** tiles are drawn icons, not
+thumbnails; both the library and **ACCENT** update the preview immediately and
+are applied on the next upload.
 
 ### Apex panel settings
 
@@ -101,7 +109,7 @@ app/src/main/java/com/openboat/app/
   ble/        GATT transports (Apex OTA + TouchGUI) and BLE scanner
   template/   reads a vendor template from the installed boAt app
   face/       photo -> background/hand layers
-  ui/         live clock preview and accent swatch views
+  ui/         Canvas clock preview, pixel font, style icons and health chart
   MainActivity.kt
 docs/PROTOCOL-APEX.md       Apex / user_wf notes
 docs/PROTOCOL-TOUCHGUI.md   TouchGUI / .watch notes

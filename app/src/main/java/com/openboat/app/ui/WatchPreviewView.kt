@@ -173,7 +173,7 @@ class WatchPreviewView @JvmOverloads constructor(
         val top = paddingTop + (availableHeight - panelHeight) / 2f
         rectF.set(left, top, left + panelWidth, top + panelHeight)
 
-        val radius = min(panelWidth, panelHeight) * 0.16f
+        val radius = min(panelWidth, panelHeight) * 0.12f
         path.reset()
         path.addRoundRect(rectF, radius, radius, Path.Direction.CW)
 
@@ -264,25 +264,39 @@ class WatchPreviewView @JvmOverloads constructor(
             .uppercase(Locale.US)
 
     private fun drawDotsClock(canvas: Canvas, rect: RectF, hour: Int, minute: Int) {
-        val text = timeText(hour, minute)
-        val columns = PixelFont.columns(text)
-        val pitch = min(rect.width() * 0.78f / columns, rect.height() * 0.075f)
-        val width = columns * pitch
-        val height = 7 * pitch
-        val timeCenterY = rect.centerY() - if (showDate) rect.height() * 0.035f else 0f
-        PixelFont.draw(
-            canvas,
-            text,
-            rect.centerX() - width / 2f,
-            timeCenterY - height / 2f,
-            pitch,
-            TIME_COLOR,
-            fillPaint,
+        // Stacked like the home-screen clock: hours over minutes, with the date
+        // underneath. Drawing it on one line in a portrait panel leaves the face
+        // mostly empty and makes the preview look nothing like the dial.
+        val lines = listOf(
+            String.format(Locale.US, "%02d", hour),
+            String.format(Locale.US, "%02d", minute),
         )
+        val columns = lines.maxOf { PixelFont.columns(it) }.coerceAtLeast(1)
+        val gapRows = 2
+        val rows = 7 * lines.size + (lines.size - 1) * gapRows
+        val pitch = min(rect.width() * 0.72f / columns, rect.height() * 0.64f / rows)
+        val blockHeight = rows * pitch
+        val blockTop = rect.centerY() - blockHeight / 2f -
+            if (showDate) rect.height() * 0.04f else 0f
+
+        var top = blockTop
+        for (line in lines) {
+            val lineWidth = PixelFont.columns(line) * pitch
+            PixelFont.draw(
+                canvas,
+                line,
+                rect.centerX() - lineWidth / 2f,
+                top,
+                pitch,
+                TIME_COLOR,
+                fillPaint,
+            )
+            top += (7 + gapRows) * pitch
+        }
 
         if (showDate) {
-            val dateOffset = height / 2f + min(rect.width(), rect.height()) * 0.085f
-            drawDate(canvas, rect.centerX(), timeCenterY + dateOffset, min(rect.width(), rect.height()))
+            val dateCenterY = blockTop + blockHeight + min(rect.width(), rect.height()) * 0.085f
+            drawDate(canvas, rect.centerX(), dateCenterY, min(rect.width(), rect.height()))
         }
     }
 
@@ -401,7 +415,7 @@ class WatchPreviewView @JvmOverloads constructor(
         textPaint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         textPaint.color = accent
         textPaint.letterSpacing = 0.28f
-        textPaint.textSize = shortSide * 0.052f
+        textPaint.textSize = shortSide * 0.058f
         textPaint.clearShadowLayer()
         textPaint.setShadowLayer(shortSide * 0.02f, 0f, shortSide * 0.006f, 0x99000000.toInt())
         drawCenteredText(canvas, dateText(), centerX, centerY, textPaint)
