@@ -1,20 +1,24 @@
 <resources>
-    <color name="bg">#0B0D12</color>
-    <color name="surface">#151A23</color>
-    <color name="surface_2">#1E2530</color>
-    <color name="outline">#2A3242</color>
-    <color name="text_primary">#F2F5FA</color>
-    <color name="text_secondary">#97A3BA</color>
+    <color name="bg">#000000</color>
+    <color name="surface">#0A0A0A</color>
+    <color name="surface_2">#111111</color>
+    <color name="outline">#222222</color>
+    <color name="outline_bright">#F4F4F4</color>
+    <color name="text_primary">#F4F4F4</color>
+    <color name="text_secondary">#7C7C7C</color>
+    <color name="text_faint">#4A4A4A</color>
 
-    <color name="brand">#3B82F6</color>
-    <color name="brand_dark">#1D4ED8</color>
-    <color name="online">#22C55E</color>
+    <color name="black">#000000</color>
+    <color name="pill_white">#F4F4F4</color>
+    <color name="brand">#F4F4F4</color>
+    <color name="brand_dark">#D8D8D8</color>
+    <color name="online">#2FBF71</color>
 
-    <color name="accent_red">#FF5252</color>
+    <color name="accent_red">#E5484D</color>
     <color name="accent_white">#FFFFFF</color>
-    <color name="accent_blue">#448AFF</color>
-    <color name="accent_green">#4CAF50</color>
-    <color name="accent_orange">#FFA726</color>
+    <color name="accent_blue">#3B6EF6</color>
+    <color name="accent_green">#2FBF71</color>
+    <color name="accent_orange">#F59E0B</color>
 
     <color name="preview_bg">#14000000</color>
 </resources>

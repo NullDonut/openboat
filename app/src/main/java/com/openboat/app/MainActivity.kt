@@ -68,8 +68,8 @@ class MainActivity : AppCompatActivity() {
     private var touchWatchName: String? = null
 
     private var currentStyle = WatchPreviewView.Style.DOTS
-    private var currentAccent: Int = 0xFFFFFFFF.toInt()
-    private val styleThumbs = mutableListOf<Pair<WatchPreviewView.Style, WatchPreviewView>>()
+    private var currentAccent: Int = 0xFFE5484D.toInt()
+    private val styleTiles = mutableListOf<Pair<WatchPreviewView.Style, ItemStylePreviewBinding>>()
     private val accentSwatches = mutableListOf<Pair<Int, AccentSwatchView>>()
 
     private val logBuilder = StringBuilder()
@@ -118,6 +118,9 @@ class MainActivity : AppCompatActivity() {
 
         loadPrefs()
         initPreview()
+        setupHealth()
+        setupHome()
+        setupNavigation()
 
         binding.btnScan.setOnClickListener { ensurePermissionsThenScan() }
         binding.btnPickImage.setOnClickListener { imageLauncher.launch("image/*") }
@@ -125,6 +128,8 @@ class MainActivity : AppCompatActivity() {
         binding.btnBoatTemplate.setOnClickListener { importBoatTemplate() }
         binding.btnUpload.setOnClickListener { startUpload() }
         binding.btnCopyLog.setOnClickListener { copyLog() }
+        binding.btnSyncNow.setOnClickListener { syncNow() }
+        binding.btnFindWatch.setOnClickListener { findWatch() }
 
         log("OpenBoat ready")
     }
@@ -355,6 +360,10 @@ class MainActivity : AppCompatActivity() {
             touchInfo = info
             touchWatchName = found.name
 
+            val watchName = (found.name ?: getString(R.string.watch_fallback)).uppercase(Locale.US)
+            binding.txtFacesWatch.text = watchName
+            binding.txtHomeSynced.text = getString(R.string.home_synced_now)
+
             binding.touchPanel.visibility = View.VISIBLE
             binding.txtTouchInfo.text = getString(
                 R.string.touch_info,
@@ -402,7 +411,6 @@ class MainActivity : AppCompatActivity() {
             selectedBitmap = bitmap
             binding.imgPreview.setImageBitmap(bitmap)
             binding.clockPreview.photo = bitmap
-            styleThumbs.forEach { (_, thumb) -> thumb.photo = bitmap }
             previous?.recycle()
             log("Image loaded: ${bitmap.width}x${bitmap.height}")
         }
@@ -520,6 +528,8 @@ class MainActivity : AppCompatActivity() {
     // ------------------------------------------------------------ preview UI
 
     private fun initPreview() {
+        binding.homeClock.stackedClock = true
+        binding.homeClock.live = true
         binding.clockPreview.panelAspect = 240f / 282f
         binding.clockPreview.showDate = true
         binding.clockPreview.live = true
@@ -533,33 +543,27 @@ class MainActivity : AppCompatActivity() {
 
     private fun buildStyleLibrary() {
         binding.styleRow.removeAllViews()
-        styleThumbs.clear()
+        styleTiles.clear()
         STYLE_ORDER.forEach { style ->
             val item = ItemStylePreviewBinding.inflate(layoutInflater, binding.styleRow, false)
-            val thumb = item.thumb
-            thumb.panelAspect = 240f / 282f
-            thumb.style = style
-            thumb.accent = currentAccent
-            thumb.showDate = false
-            thumb.live = false
-            thumb.setFixedTime(9, 41)
-            selectedBitmap?.let { thumb.photo = it }
-            item.thumbLabel.text = styleLabel(style)
+            item.thumbIcon.style = style
+            item.thumbIcon.contentDescription = styleLabel(style)
             item.root.setOnClickListener { selectStyle(style) }
             binding.styleRow.addView(item.root)
-            styleThumbs.add(style to thumb)
+            styleTiles.add(style to item)
         }
     }
 
     private fun buildAccentRow() {
         binding.accentRow.removeAllViews()
         accentSwatches.clear()
-        val size = dp(46)
+        val size = dp(40)
         ACCENT_COLORS.forEach { color ->
             val swatch = AccentSwatchView(this)
             swatch.color = color
+            swatch.contentDescription = String.format(Locale.US, "#%06X", color and 0xFFFFFF)
             swatch.layoutParams = LinearLayout.LayoutParams(size, size).apply {
-                marginEnd = dp(14)
+                marginEnd = dp(18)
             }
             swatch.setOnClickListener { selectAccent(color) }
             binding.accentRow.addView(swatch)
@@ -570,7 +574,15 @@ class MainActivity : AppCompatActivity() {
     private fun selectStyle(style: WatchPreviewView.Style) {
         currentStyle = style
         binding.clockPreview.style = style
-        styleThumbs.forEach { (thumbStyle, thumb) -> thumb.isSelected = thumbStyle == style }
+        styleTiles.forEach { (tileStyle, item) ->
+            item.thumbFrame.setBackgroundResource(
+                if (tileStyle == style) {
+                    R.drawable.bg_style_tile_selected
+                } else {
+                    R.drawable.bg_style_tile
+                },
+            )
+        }
         val templateStyle = STYLE_TO_TEMPLATE[style]
         val position = templateStyle?.let { TOUCH_STYLES.indexOf(it) } ?: -1
         if (position >= 0) binding.spTouchStyle.setSelection(position + 1)
@@ -579,7 +591,6 @@ class MainActivity : AppCompatActivity() {
     private fun selectAccent(color: Int) {
         currentAccent = color
         binding.clockPreview.accent = color
-        styleThumbs.forEach { (_, thumb) -> thumb.accent = color }
         accentSwatches.forEach { (swatchColor, swatch) ->
             swatch.swatchSelected = swatchColor == color
         }
@@ -595,6 +606,90 @@ class MainActivity : AppCompatActivity() {
             WatchPreviewView.Style.BOLD -> R.string.style_bold
         },
     )
+
+    // ------------------------------------------------------------ navigation
+
+    private fun setupNavigation() {
+        binding.navHome.setOnClickListener { showTab(TAB_HOME) }
+        binding.navHealth.setOnClickListener { showTab(TAB_HEALTH) }
+        binding.navFaces.setOnClickListener { showTab(TAB_FACES) }
+        binding.navDevice.setOnClickListener { showTab(TAB_DEVICE) }
+        showTab(TAB_HOME)
+    }
+
+    private fun showTab(tab: Int) {
+        binding.screenHome.visibility = if (tab == TAB_HOME) View.VISIBLE else View.GONE
+        binding.screenHealth.visibility = if (tab == TAB_HEALTH) View.VISIBLE else View.GONE
+        binding.screenFaces.visibility = if (tab == TAB_FACES) View.VISIBLE else View.GONE
+        binding.screenDevice.visibility = if (tab == TAB_DEVICE) View.VISIBLE else View.GONE
+        val active = ContextCompat.getColor(this, R.color.text_primary)
+        val inactive = ContextCompat.getColor(this, R.color.text_secondary)
+        binding.navHome.setTextColor(if (tab == TAB_HOME) active else inactive)
+        binding.navHealth.setTextColor(if (tab == TAB_HEALTH) active else inactive)
+        binding.navFaces.setTextColor(if (tab == TAB_FACES) active else inactive)
+        binding.navDevice.setTextColor(if (tab == TAB_DEVICE) active else inactive)
+    }
+
+    // ------------------------------------------------------------ home/health
+
+    private fun setupHome() {
+        val data = HEALTH_DAY
+        binding.txtHomeSteps.text = formatCount(data.steps)
+        binding.txtHomeHr.text = getString(R.string.value_bpm, data.heartRate).uppercase(Locale.US)
+        binding.txtHomeSleep.text = formatSleep(data.sleepMinutes).uppercase(Locale.US)
+        binding.txtHomeSpo2.text = getString(R.string.value_percent, data.spo2)
+        binding.txtHomeBattery.text = getString(R.string.value_percent, DEMO_BATTERY)
+        binding.txtHomeDuration.text = getString(R.string.home_duration, DEMO_BATTERY_DAYS)
+        binding.txtHomeSynced.text = getString(R.string.home_not_connected)
+    }
+
+    private fun setupHealth() {
+        binding.txtTabDay.setOnClickListener { selectHealthTab(TAB_DAY) }
+        binding.txtTabWeek.setOnClickListener { selectHealthTab(TAB_WEEK) }
+        binding.txtTabMonth.setOnClickListener { selectHealthTab(TAB_MONTH) }
+        selectHealthTab(TAB_WEEK)
+    }
+
+    private fun selectHealthTab(index: Int) {
+        val data = when (index) {
+            TAB_DAY -> HEALTH_DAY
+            TAB_MONTH -> HEALTH_MONTH
+            else -> HEALTH_WEEK
+        }
+        binding.txtHealthGoal.text = getString(R.string.health_goal, formatCount(data.goal))
+        binding.healthSteps.text = formatCount(data.steps)
+        binding.healthChart.values = data.chart
+        binding.healthChart.highlightIndex = data.chart.size - 1
+        binding.txtHealthHr.text = getString(R.string.value_bpm, data.heartRate)
+        binding.txtHealthSpo2.text = getString(R.string.value_percent, data.spo2)
+        binding.txtHealthSleep.text = formatSleep(data.sleepMinutes)
+        binding.txtHealthStress.text = getString(R.string.health_stress_low)
+        val active = ContextCompat.getColor(this, R.color.text_primary)
+        val inactive = ContextCompat.getColor(this, R.color.text_secondary)
+        binding.txtTabDay.setTextColor(if (index == TAB_DAY) active else inactive)
+        binding.txtTabWeek.setTextColor(if (index == TAB_WEEK) active else inactive)
+        binding.txtTabMonth.setTextColor(if (index == TAB_MONTH) active else inactive)
+    }
+
+    private fun formatCount(value: Int): String = String.format(Locale.US, "%,d", value)
+
+    private fun formatSleep(minutes: Int): String =
+        String.format(Locale.US, "%d:%02d h", minutes / 60, minutes % 60)
+
+    private fun findWatch() {
+        showTab(TAB_DEVICE)
+        ensurePermissionsThenScan()
+    }
+
+    private fun syncNow() {
+        if (connected) {
+            binding.txtHomeSynced.text = getString(R.string.home_synced_now)
+            toast(getString(R.string.sync_unavailable))
+        } else {
+            showTab(TAB_DEVICE)
+            ensurePermissionsThenScan()
+        }
+    }
 
     private fun readTemplate(uri: Uri): Pair<ByteArray, WatchTemplate>? {
         val raw = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
@@ -1003,13 +1098,61 @@ class MainActivity : AppCompatActivity() {
         const val SCAN_TIMEOUT_MS = 12_000L
         const val MAX_SOURCE_SIDE = 2048
         const val MAX_LOG_CHARS = 20_000
+        const val TAB_HOME = 0
+        const val TAB_HEALTH = 1
+        const val TAB_FACES = 2
+        const val TAB_DEVICE = 3
+
+        const val TAB_DAY = 0
+        const val TAB_WEEK = 1
+        const val TAB_MONTH = 2
+
+        const val DEMO_BATTERY = 86
+        const val DEMO_BATTERY_DAYS = 9
+
+        class HealthData(
+            val steps: Int,
+            val goal: Int,
+            val heartRate: Int,
+            val spo2: Int,
+            val sleepMinutes: Int,
+            val chart: IntArray,
+        )
+
+        val HEALTH_DAY = HealthData(
+            steps = 6_482,
+            goal = 10_000,
+            heartRate = 72,
+            spo2 = 98,
+            sleepMinutes = 432,
+            chart = intArrayOf(3, 6, 4, 7, 5, 4, 8),
+        )
+
+        val HEALTH_WEEK = HealthData(
+            steps = 44_910,
+            goal = 70_000,
+            heartRate = 74,
+            spo2 = 97,
+            sleepMinutes = 438,
+            chart = intArrayOf(6, 8, 5, 9, 7, 6, 10),
+        )
+
+        val HEALTH_MONTH = HealthData(
+            steps = 186_400,
+            goal = 300_000,
+            heartRate = 71,
+            spo2 = 98,
+            sleepMinutes = 441,
+            chart = intArrayOf(7, 9, 8, 6, 10, 9, 11),
+        )
+
         val TOUCH_STYLES = intArrayOf(1, 3, 4, 5, 7)
         val STYLE_ORDER = listOf(
             WatchPreviewView.Style.DIGITAL,
             WatchPreviewView.Style.ANALOG,
+            WatchPreviewView.Style.BOLD,
             WatchPreviewView.Style.DOTS,
             WatchPreviewView.Style.MINIMAL,
-            WatchPreviewView.Style.BOLD,
         )
         val STYLE_TO_TEMPLATE = mapOf(
             WatchPreviewView.Style.DIGITAL to 1,
@@ -1019,7 +1162,7 @@ class MainActivity : AppCompatActivity() {
             WatchPreviewView.Style.BOLD to 7,
         )
         val ACCENT_COLORS = intArrayOf(
-            0xFFFF5252.toInt(),
+            0xFFE5484D.toInt(),
             0xFFFFFFFF.toInt(),
             0xFF448AFF.toInt(),
             0xFF4CAF50.toInt(),

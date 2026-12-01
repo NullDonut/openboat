@@ -25,13 +25,10 @@ import kotlin.math.sin
 
 /**
  * Renders a live watch-face preview on an Android [Canvas]. The view draws the
- * selected photo cover-cropped into the watch panel aspect ratio, then overlays
- * a clock in one of several styles. It is used both for the large hero preview
- * and for the small thumbnails in the style library.
- *
- * The clock face is drawn entirely in code (a 5x7 dot-matrix for [Style.DOTS],
- * vector hands for [Style.ANALOG], and system typefaces for the rest), so the
- * app ships no fonts or vendor artwork.
+ * selected photo cover-cropped into the watch panel aspect ratio (or a black
+ * face when no photo is chosen), then overlays a clock. The clock is drawn in
+ * code: a square pixel font for [Style.DOTS], vector hands for [Style.ANALOG],
+ * and system typefaces for the rest. No fonts or vendor artwork are bundled.
  */
 class WatchPreviewView @JvmOverloads constructor(
     context: Context,
@@ -211,7 +208,7 @@ class WatchPreviewView @JvmOverloads constructor(
                 rect.top,
                 rect.left,
                 rect.bottom,
-                intArrayOf(0xFF243044.toInt(), 0xFF10151E.toInt()),
+                intArrayOf(0xFF0B0B0B.toInt(), 0xFF000000.toInt()),
                 null,
                 Shader.TileMode.CLAMP,
             )
@@ -219,13 +216,13 @@ class WatchPreviewView @JvmOverloads constructor(
             fillPaint.shader = null
         }
 
-        // Gentle scrim so time text stays legible over busy photos.
+        // Gentle scrim so the clock stays legible over busy photos.
         fillPaint.shader = LinearGradient(
             rect.left,
             rect.top,
             rect.left,
             rect.bottom,
-            intArrayOf(0x40000000, 0x26000000, 0x8A000000.toInt()),
+            intArrayOf(0x28000000, 0x14000000, 0x66000000),
             floatArrayOf(0f, 0.45f, 1f),
             Shader.TileMode.CLAMP,
         )
@@ -251,11 +248,11 @@ class WatchPreviewView @JvmOverloads constructor(
         }
 
         when (style) {
-            Style.DOTS -> drawDotsClock(canvas, rect, hour, minute, calendar)
-            Style.DIGITAL -> drawTextClock(canvas, rect, hour, minute, calendar, bold = false)
-            Style.BOLD -> drawTextClock(canvas, rect, hour, minute, calendar, bold = true)
-            Style.MINIMAL -> drawMinimalClock(canvas, rect, hour, minute, calendar)
-            Style.ANALOG -> drawAnalogClock(canvas, rect, hour, minute, second, calendar)
+            Style.DOTS -> drawDotsClock(canvas, rect, hour, minute)
+            Style.DIGITAL -> drawTextClock(canvas, rect, hour, minute, bold = false)
+            Style.BOLD -> drawTextClock(canvas, rect, hour, minute, bold = true)
+            Style.MINIMAL -> drawMinimalClock(canvas, rect, hour, minute)
+            Style.ANALOG -> drawAnalogClock(canvas, rect, hour, minute, second)
         }
     }
 
@@ -266,32 +263,35 @@ class WatchPreviewView @JvmOverloads constructor(
         SimpleDateFormat("EEE dd MMM", Locale.US).format(Calendar.getInstance().time)
             .uppercase(Locale.US)
 
-    private fun drawDotsClock(canvas: Canvas, rect: RectF, hour: Int, minute: Int, calendar: Calendar) {
+    private fun drawDotsClock(canvas: Canvas, rect: RectF, hour: Int, minute: Int) {
         val text = timeText(hour, minute)
-        val columns = dotColumns(text)
-        val pitch = min(rect.width() * 0.72f / max(1, columns), rect.height() * 0.06f)
-        val timeCenterY = rect.centerY() - if (showDate) rect.height() * 0.03f else 0f
-        drawDotText(canvas, text, rect.centerX(), timeCenterY, pitch, accent)
+        val columns = PixelFont.columns(text)
+        val pitch = min(rect.width() * 0.78f / columns, rect.height() * 0.075f)
+        val width = columns * pitch
+        val height = 7 * pitch
+        val timeCenterY = rect.centerY() - if (showDate) rect.height() * 0.035f else 0f
+        PixelFont.draw(
+            canvas,
+            text,
+            rect.centerX() - width / 2f,
+            timeCenterY - height / 2f,
+            pitch,
+            TIME_COLOR,
+            fillPaint,
+        )
 
         if (showDate) {
-            val dateOffset = 3.5f * pitch + min(rect.width(), rect.height()) * 0.075f
+            val dateOffset = height / 2f + min(rect.width(), rect.height()) * 0.085f
             drawDate(canvas, rect.centerX(), timeCenterY + dateOffset, min(rect.width(), rect.height()))
         }
     }
 
-    private fun drawTextClock(
-        canvas: Canvas,
-        rect: RectF,
-        hour: Int,
-        minute: Int,
-        calendar: Calendar,
-        bold: Boolean,
-    ) {
+    private fun drawTextClock(canvas: Canvas, rect: RectF, hour: Int, minute: Int, bold: Boolean) {
         textPaint.typeface = Typeface.create(
             if (bold) "sans-serif-black" else "sans-serif-light",
             Typeface.NORMAL,
         )
-        textPaint.color = accent
+        textPaint.color = TIME_COLOR
         textPaint.letterSpacing = 0.02f
         textPaint.textSize = min(rect.width(), rect.height()) * (if (bold) 0.34f else 0.30f)
         textPaint.setShadowLayer(rect.width() * 0.02f, 0f, rect.width() * 0.006f, 0x99000000.toInt())
@@ -300,20 +300,19 @@ class WatchPreviewView @JvmOverloads constructor(
         drawCenteredText(canvas, text, rect.centerX(), centerY, textPaint)
 
         if (showDate) {
-            drawDate(canvas, rect.centerX(), centerY + textPaint.textSize * 0.78f, min(rect.width(), rect.height()))
+            drawDate(canvas, rect.centerX(), centerY + textPaint.textSize * 0.86f, min(rect.width(), rect.height()))
         }
         textPaint.clearShadowLayer()
     }
 
-    private fun drawMinimalClock(canvas: Canvas, rect: RectF, hour: Int, minute: Int, calendar: Calendar) {
-        // A thin accent bar above a compact time, low on the face.
+    private fun drawMinimalClock(canvas: Canvas, rect: RectF, hour: Int, minute: Int) {
         textPaint.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-        textPaint.color = accent
+        textPaint.color = TIME_COLOR
         textPaint.letterSpacing = 0.18f
         textPaint.textSize = min(rect.width(), rect.height()) * 0.17f
         textPaint.setShadowLayer(rect.width() * 0.02f, 0f, rect.width() * 0.005f, 0x99000000.toInt())
         val text = timeText(hour, minute)
-        val baselineCenter = rect.centerY() + rect.height() * 0.18f
+        val baselineCenter = rect.centerY() + rect.height() * 0.16f
         drawCenteredText(canvas, text, rect.centerX(), baselineCenter, textPaint)
         textPaint.clearShadowLayer()
 
@@ -330,18 +329,11 @@ class WatchPreviewView @JvmOverloads constructor(
         canvas.drawRoundRect(barRect, barHeight / 2f, barHeight / 2f, fillPaint)
 
         if (showDate) {
-            drawDate(canvas, rect.centerX(), baselineCenter + textPaint.textSize * 0.86f, min(rect.width(), rect.height()))
+            drawDate(canvas, rect.centerX(), baselineCenter + textPaint.textSize * 0.92f, min(rect.width(), rect.height()))
         }
     }
 
-    private fun drawAnalogClock(
-        canvas: Canvas,
-        rect: RectF,
-        hour: Int,
-        minute: Int,
-        second: Int,
-        calendar: Calendar,
-    ) {
+    private fun drawAnalogClock(canvas: Canvas, rect: RectF, hour: Int, minute: Int, second: Int) {
         fillPaint.shader = null
         val centerX = rect.centerX()
         val centerY = rect.centerY()
@@ -351,7 +343,6 @@ class WatchPreviewView @JvmOverloads constructor(
         strokePaint.strokeWidth = max(1.5f, radius * 0.02f)
         canvas.drawCircle(centerX, centerY, radius, strokePaint)
 
-        // Hour ticks.
         for (tick in 0 until 12) {
             val angle = Math.toRadians((tick * 30 - 90).toDouble())
             val outer = radius * 0.94f
@@ -371,8 +362,8 @@ class WatchPreviewView @JvmOverloads constructor(
         val minuteAngle = minute * 6f - 90f
         val secondAngle = second * 6f - 90f
 
-        drawHand(canvas, centerX, centerY, hourAngle, radius * 0.50f, radius * 0.055f, Color.WHITE)
-        drawHand(canvas, centerX, centerY, minuteAngle, radius * 0.72f, radius * 0.040f, Color.WHITE)
+        drawHand(canvas, centerX, centerY, hourAngle, radius * 0.50f, radius * 0.055f, TIME_COLOR)
+        drawHand(canvas, centerX, centerY, minuteAngle, radius * 0.72f, radius * 0.040f, TIME_COLOR)
         drawHand(canvas, centerX, centerY, secondAngle, radius * 0.82f, radius * 0.014f, accent)
 
         fillPaint.color = accent
@@ -408,9 +399,9 @@ class WatchPreviewView @JvmOverloads constructor(
 
     private fun drawDate(canvas: Canvas, centerX: Float, centerY: Float, shortSide: Float) {
         textPaint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        textPaint.color = 0xE6FFFFFF.toInt()
-        textPaint.letterSpacing = 0.25f
-        textPaint.textSize = shortSide * 0.055f
+        textPaint.color = accent
+        textPaint.letterSpacing = 0.28f
+        textPaint.textSize = shortSide * 0.052f
         textPaint.clearShadowLayer()
         textPaint.setShadowLayer(shortSide * 0.02f, 0f, shortSide * 0.006f, 0x99000000.toInt())
         drawCenteredText(canvas, dateText(), centerX, centerY, textPaint)
@@ -422,48 +413,6 @@ class WatchPreviewView @JvmOverloads constructor(
         val metrics = paint.fontMetrics
         val baseline = centerY - (metrics.ascent + metrics.descent) / 2f
         canvas.drawText(text, centerX - textWidth / 2f, baseline, paint)
-    }
-
-    // ------------------------------------------------------- dot-matrix digits
-
-    private class Glyph(val columns: Int, val rows: IntArray)
-
-    private fun dotColumns(text: String): Int {
-        var columns = 0
-        for (ch in text) columns += (glyphs[ch]?.columns ?: 3) + 1
-        return max(1, columns - 1)
-    }
-
-    private fun drawDotText(canvas: Canvas, text: String, centerX: Float, centerY: Float, pitch: Float, color: Int) {
-        val rows = 7
-        val dotRadius = pitch * 0.40f
-        val width = dotColumns(text) * pitch
-        val height = rows * pitch
-        var x = centerX - width / 2f
-        val top = centerY - height / 2f
-        fillPaint.shader = null
-        fillPaint.color = color
-        for (ch in text) {
-            val glyph = glyphs[ch]
-            if (glyph == null) {
-                x += 4 * pitch
-                continue
-            }
-            for (row in 0 until rows) {
-                val bits = glyph.rows[row]
-                for (column in 0 until glyph.columns) {
-                    if (((bits shr (glyph.columns - 1 - column)) and 1) == 1) {
-                        canvas.drawCircle(
-                            x + column * pitch + pitch / 2f,
-                            top + row * pitch + pitch / 2f,
-                            dotRadius,
-                            fillPaint,
-                        )
-                    }
-                }
-            }
-            x += (glyph.columns + 1) * pitch
-        }
     }
 
     // ----------------------------------------------------------------- border
@@ -483,19 +432,6 @@ class WatchPreviewView @JvmOverloads constructor(
     }
 
     private companion object {
-        /** 5x7 (7 rows, variable columns) dot-matrix glyphs for digits and ':'. */
-        val glyphs: Map<Char, Glyph> = mapOf(
-            '0' to Glyph(5, intArrayOf(0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110)),
-            '1' to Glyph(5, intArrayOf(0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110)),
-            '2' to Glyph(5, intArrayOf(0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0b01000, 0b11111)),
-            '3' to Glyph(5, intArrayOf(0b11111, 0b00010, 0b00100, 0b00010, 0b00001, 0b10001, 0b01110)),
-            '4' to Glyph(5, intArrayOf(0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010)),
-            '5' to Glyph(5, intArrayOf(0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110)),
-            '6' to Glyph(5, intArrayOf(0b00110, 0b01000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110)),
-            '7' to Glyph(5, intArrayOf(0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000)),
-            '8' to Glyph(5, intArrayOf(0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110)),
-            '9' to Glyph(5, intArrayOf(0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100)),
-            ':' to Glyph(1, intArrayOf(0, 0, 0b1, 0, 0b1, 0, 0)),
-        )
+        const val TIME_COLOR = 0xFFF4F4F4.toInt()
     }
 }

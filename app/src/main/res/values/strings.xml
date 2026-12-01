@@ -1,9 +1,62 @@
 <resources>
     <string name="app_name">OpenBoat</string>
-    <string name="subtitle">Open watch faces for boAt / FitCloud Pro watches</string>
 
-    <!-- Watch connection -->
-    <string name="section_watch">Watch</string>
+    <!-- Bottom navigation -->
+    <string name="nav_home">HOME</string>
+    <string name="nav_health">HEALTH</string>
+    <string name="nav_faces">FACES</string>
+    <string name="nav_device">DEVICE</string>
+
+    <!-- Home -->
+    <string name="home_duration">~%1$d DAYS</string>
+    <string name="home_synced_now">SYNCED JUST NOW</string>
+    <string name="home_synced_ago">SYNCED %1$d MIN AGO</string>
+    <string name="home_not_connected">NOT CONNECTED</string>
+    <string name="sync_now">Sync now</string>
+    <string name="find_watch">Find watch</string>
+    <string name="sample_data">Sample data — health sync is not implemented yet</string>
+
+    <!-- Stat labels -->
+    <string name="stat_steps">STEPS</string>
+    <string name="stat_heart_rate">HEART RATE</string>
+    <string name="stat_sleep">SLEEP</string>
+    <string name="stat_spo2">SPO2</string>
+    <string name="value_bpm">%1$d BPM</string>
+    <string name="value_percent">%1$d%%</string>
+    <string name="sync_unavailable">Syncing health data is not implemented yet</string>
+
+    <!-- Style library -->
+    <string name="style_digital">Digital</string>
+    <string name="style_analog">Analog</string>
+    <string name="style_bold">Bold</string>
+    <string name="style_dots">Dots</string>
+    <string name="style_minimal">Minimal</string>
+
+    <!-- Health -->
+    <string name="tab_day">DAY</string>
+    <string name="tab_week">WEEK</string>
+    <string name="tab_month">MONTH</string>
+    <string name="health_goal">GOAL %1$s</string>
+    <string name="health_heart_rate">Heart rate</string>
+    <string name="health_blood_oxygen">Blood oxygen</string>
+    <string name="health_sleep">Sleep</string>
+    <string name="health_stress">Stress</string>
+    <string name="health_stress_low">Low</string>
+
+    <!-- Faces -->
+    <string name="faces_title">FACES</string>
+    <string name="device_title">DEVICE</string>
+    <string name="watch_fallback">OPENBOAT</string>
+    <string name="section_library">LIBRARY</string>
+    <string name="section_accent">ACCENT</string>
+    <string name="apply_to_watch">Apply to watch</string>
+    <string name="choose_photo">Choose photo</string>
+    <string name="panel_unknown">Panel size unknown</string>
+    <string name="panel_info">%1$d × %2$d panel</string>
+    <string name="preview_description">Watch face preview</string>
+
+    <!-- Device / connection -->
+    <string name="section_watch">WATCH</string>
     <string name="scan">Scan for watches</string>
     <string name="not_connected">Not connected</string>
     <string name="watch_ready">READY</string>
@@ -11,36 +64,10 @@
     <string name="connected_to">Connected to %1$s</string>
     <string name="unnamed_device">Unnamed device</string>
 
-    <!-- Preview -->
-    <string name="section_preview">PREVIEW</string>
-    <string name="panel_unknown">Panel size unknown</string>
-    <string name="panel_info">%1$d × %2$d panel</string>
-    <string name="live_preview_hint">Live preview · updates every second</string>
-    <string name="preview_description">Selected background preview</string>
-    <string name="choose_photo_short">Photo</string>
-
-    <!-- Style library -->
-    <string name="section_library">LIBRARY</string>
-    <string name="style_digital">Digital</string>
-    <string name="style_analog">Analog</string>
-    <string name="style_dots">Dots</string>
-    <string name="style_minimal">Minimal</string>
-    <string name="style_bold">Bold</string>
-
-    <!-- Accent -->
-    <string name="section_accent">ACCENT</string>
-
-    <!-- Apply / upload -->
-    <string name="apply_to_watch">Apply to watch</string>
-    <string name="build_upload">Build &amp; upload watch face</string>
-    <string name="upload_touch">Upload photo watch face</string>
-    <string name="percent">%1$d%%</string>
-
-    <!-- Source / template -->
+    <!-- Template -->
     <string name="section_source">PHOTO &amp; TEMPLATE</string>
     <string name="apex_panel_title">Watch panel</string>
     <string name="face_hint">Pick a photo, confirm your watch panel size, then upload. The photo is centre-cropped; hour, minute and second hands are drawn automatically.</string>
-    <string name="choose_image">Choose background image</string>
     <string name="width">Width</string>
     <string name="height">Height</string>
     <string name="pixel_type">Panel pixel format</string>
@@ -55,10 +82,13 @@
     <string name="template_summary">%1$d × %2$d panel · main image %3$d × %4$d · %5$d image(s)</string>
     <string name="template_failed">Could not read that .watch template</string>
     <string name="choose_template_first">Choose a .watch template first</string>
-    <string name="touch_style">Time style</string>
     <string name="touch_colour_hint">Text colour RRGGBB (optional)</string>
     <string name="invalid_colour">Colour must be RRGGBB or AARRGGBB</string>
     <string name="touch_handshake_failed">Connected, but the TouchGUI handshake failed</string>
+
+    <!-- Apply / upload -->
+    <string name="build_upload">Build &amp; upload watch face</string>
+    <string name="percent">%1$d%%</string>
 
     <!-- Log -->
     <string name="section_log">LOG</string>

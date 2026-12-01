@@ -51,7 +51,7 @@ class AccentSwatchView @JvmOverloads constructor(
         canvas.drawCircle(centerX, centerY, radius, ringPaint)
 
         if (swatchSelected) {
-            ringPaint.color = color
+            ringPaint.color = Color.WHITE
             ringPaint.strokeWidth = ringWidth
             canvas.drawCircle(centerX, centerY, radius + ringWidth, ringPaint)
         }
