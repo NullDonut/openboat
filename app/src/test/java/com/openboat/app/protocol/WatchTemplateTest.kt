@@ -22,7 +22,7 @@ class WatchTemplateTest {
         mainHeight: Int = 4,
         previewWidth: Int = 2,
         previewHeight: Int = 2,
-        configLength: Int = 16,
+        configLength: Int = 128,
     ): ByteArray {
         val head = byteArrayOf(0x3F, 0x0A, 0x00, 0x00)
         val e1 = ByteArray(148)
@@ -135,6 +135,16 @@ class WatchTemplateTest {
         assertEquals(0xAA, patched[9].toInt() and 0xFF)
         assertEquals(0xBB, patched[10].toInt() and 0xFF)
         assertEquals(0xCC, patched[11].toInt() and 0xFF)
+
+        // The time and date records inside the config blob carry their own
+        // colours, stored as 00 RR GG BB relative to configOffset (152).
+        for (label in intArrayOf(36, 104)) {
+            val o = 152 + label
+            assertEquals(0x00, patched[o].toInt() and 0xFF)
+            assertEquals(0xAA, patched[o + 1].toInt() and 0xFF)
+            assertEquals(0xBB, patched[o + 2].toInt() and 0xFF)
+            assertEquals(0xCC, patched[o + 3].toInt() and 0xFF)
+        }
     }
 
     @Test

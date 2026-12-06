@@ -155,6 +155,20 @@ class WatchTemplate private constructor(
             out[offset + 1] = ((color ushr 16) and 0xFF).toByte()
             out[offset + 2] = ((color ushr 8) and 0xFF).toByte()
             out[offset + 3] = (color and 0xFF).toByte()
+
+            // The binary config blob carries a second, per-label colour for the
+            // time (%02d:%02d) and date (%s %02d) records. The vendor SDK
+            // receives the accent colour separately from the E1 header, so keep
+            // both in sync; the shipped template stores them as 00 RR GG BB.
+            for (labelOffset in LABEL_COLOR_OFFSETS) {
+                val label = configOffset + labelOffset
+                if (label + 3 < configOffset + configLength) {
+                    out[label] = 0
+                    out[label + 1] = ((color ushr 16) and 0xFF).toByte()
+                    out[label + 2] = ((color ushr 8) and 0xFF).toByte()
+                    out[label + 3] = (color and 0xFF).toByte()
+                }
+            }
         }
 
         // The vendor packer refreshes i[15] with the total file length (which also
@@ -169,6 +183,13 @@ class WatchTemplate private constructor(
         private const val HEADER_SIZE = 4
         private const val E1_SIZE = 148
         private const val E1_OFFSET = HEADER_SIZE
+
+        /**
+         * Per-label colour fields in the binary config blob, relative to
+         * [WatchTemplate.configOffset]: one for the time record and one for the
+         * date record. Each is four bytes, `00 RR GG BB`.
+         */
+        private val LABEL_COLOR_OFFSETS = intArrayOf(36, 104)
 
         fun parse(bytes: ByteArray): WatchTemplate {
             require(bytes.size >= HEADER_SIZE + E1_SIZE) { "file is too small to be a .watch dial" }

@@ -181,10 +181,46 @@ Each image entry is `u32 head | raw pixels` with
 
 `size[i] = 4 + width*height*2`, so `36027 + Σ size[i] == file size`.
 
-The config blob (152 … 36026) is binary, not JSON; it contains the per-style
-element/label definitions (format strings such as `%02d:%02d` and `%s %` were
-seen). The `style` nibble selects which definition the firmware uses, which is
-why one file serves all seven `TimePosition` values.
+The config blob (152 … 36026) is binary, not JSON. Partial decode:
+
+```
++0    label record: time   (format string at +52: "%02d:%02d")
++84   label record: date   (format string at +120: "%s %02d")
++480  seven u32 resource sizes:
+        5856, 15496, 4788, 1912, 3984, 1360, 104  (sum 33,500)
++2373 resource 0: "0123456789: " + localised weekday/month strings
+      resource 1:  +8229
+      resource 2: +23725
+      resource 3: +28513
+      resource 4: +30425
+      resource 5: +34409
+      resource 6: +35769
+```
+
+Each label record has the same 36-byte field block before its format string:
+
+```
++20  u32 colour, stored as "00 RR GG BB"     (both shipped labels: 00 ff ff ff)
++24  u16 y, 8.8 fixed point                  (time 24.78, date 112.78)
++26  u16 x, 8.8 fixed point                  (both 32.00)
++28  u16 font size, 8.8 fixed point          (both 12.02)
++30  u16 spacing/scale, 8.8 fixed point      (1.375 / 4.875)
+```
+
+The `c8 ?? ?? 20` signature occurs exactly twice in the blob, once per label.
+The y/x/size interpretation is a hypothesis from the fixed-point values; only
+the colour field has been confirmed by its `00 ff ff ff` value. The resources
+are sprite/bitmap data (one starts with a filled rounded rectangle, another with
+a diagonal stroke), but their stride/compression was not identified: plain
+row-major 1/2/4/8-bpp renders did not produce glyphs, so the watch's text
+engine may use a native or separately packed font.
+
+The `style` nibble selects which definition the firmware uses, which is why one
+file serves all seven `TimePosition` values.
+
+OpenBoat now rewrites both the E1 colour and the two per-label colours when an
+accent is chosen; the vendor SDK receives the accent separately from the E1
+header, so keeping only the E1 field in sync may leave the watch text white.
 
 ### Variant B — scene-JSON container (`k602l`, `oy50`, `oy80`, `oy82`, `oy22`)
 
