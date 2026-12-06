@@ -81,6 +81,8 @@
     <string name="template_failed">Could not read that .watch template</string>
     <string name="choose_template_first">Choose a .watch template first</string>
     <string name="touch_colour_hint">Text colour RRGGBB (optional)</string>
+    <string name="touch_layout_x_hint">Clock X offset (px)</string>
+    <string name="touch_layout_y_hint">Clock Y offset (px)</string>
     <string name="invalid_colour">Colour must be RRGGBB or AARRGGBB</string>
     <string name="touch_handshake_failed">Connected, but the TouchGUI handshake failed</string>
 

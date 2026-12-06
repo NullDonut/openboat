@@ -221,6 +221,14 @@ file serves all seven `TimePosition` values.
 OpenBoat now rewrites both the E1 colour and the two per-label colours when an
 accent is chosen; the vendor SDK receives the accent separately from the E1
 header, so keeping only the E1 field in sync may leave the watch text white.
+Accent changes have been confirmed on a Wave Magma.
+
+The TouchGUI panel also exposes **Clock X/Y offset** fields. They add whole
+pixels to the `(y, x)` values at `+24/+26` of both label records. This is the
+live test for whether those fields are really the clock's position: a positive
+Y should move the time/date down, a positive X to the right. If it works, the
+same fields are the hook for aligning a native clock to an imported
+Pebble/LVGL/Framer layout.
 
 ### Variant B — scene-JSON container (`k602l`, `oy50`, `oy80`, `oy82`, `oy22`)
 

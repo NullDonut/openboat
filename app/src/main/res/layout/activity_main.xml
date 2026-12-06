@@ -792,6 +792,36 @@
                         android:inputType="textNoSuggestions"
                         android:maxLength="9"
                         android:visibility="gone" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <EditText
+                            android:id="@+id/edtLayoutX"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:hint="@string/touch_layout_x_hint"
+                            android:importantForAutofill="no"
+                            android:inputType="numberSigned"
+                            android:maxLength="5"
+                            android:textSize="14sp" />
+
+                        <EditText
+                            android:id="@+id/edtLayoutY"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_weight="1"
+                            android:hint="@string/touch_layout_y_hint"
+                            android:importantForAutofill="no"
+                            android:inputType="numberSigned"
+                            android:maxLength="5"
+                            android:textSize="14sp" />
+                    </LinearLayout>
                 </LinearLayout>
 
                 <LinearLayout

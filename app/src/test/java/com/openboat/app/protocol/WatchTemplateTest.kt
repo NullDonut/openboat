@@ -148,6 +148,28 @@ class WatchTemplateTest {
     }
 
     @Test
+    fun `patch shifts the time and date label positions`() {
+        val template = WatchTemplate.parse(buildTemplate())
+        val patched = template.patch(
+            main = ByteArray(template.mainImage.dataLength),
+            preview = ByteArray(template.previewImage!!.dataLength),
+            clockOffsetX = 10,
+            clockOffsetY = -20,
+        )
+
+        // The builder fills the config with 0xAA, so each 8.8 fixed-point
+        // coordinate starts at 0xAAAA / 256 = 170.664 px.
+        val original = 0xAAAA
+        val expectedY = original - 20 * 256
+        val expectedX = original + 10 * 256
+        for (record in intArrayOf(16, 84)) {
+            val base = 152 + record
+            assertEquals(expectedY, TouchGuiProtocol.readLe16(patched, base + 24))
+            assertEquals(expectedX, TouchGuiProtocol.readLe16(patched, base + 26))
+        }
+    }
+
+    @Test
     fun `patch refreshes the image end offset`() {
         val template = WatchTemplate.parse(buildTemplate())
         val patched = template.patch(

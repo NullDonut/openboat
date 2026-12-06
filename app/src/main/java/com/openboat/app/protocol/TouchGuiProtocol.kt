@@ -213,6 +213,12 @@ object TouchGuiProtocol {
         if (offset + 1 >= data.size) 0
         else (data[offset].toInt() and 0xFF) or ((data[offset + 1].toInt() and 0xFF) shl 8)
 
+    fun writeLe16(data: ByteArray, offset: Int, value: Int) {
+        if (offset + 1 >= data.size) return
+        data[offset] = (value and 0xFF).toByte()
+        data[offset + 1] = ((value ushr 8) and 0xFF).toByte()
+    }
+
     fun readLe32(data: ByteArray, offset: Int): Int {
         if (offset + 3 >= data.size) return 0
         return (data[offset].toInt() and 0xFF) or

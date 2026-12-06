@@ -1008,11 +1008,16 @@ class MainActivity : AppCompatActivity() {
             toast(getString(R.string.invalid_colour))
             return
         }
+        val clockOffsetX = binding.edtLayoutX.text.toString().trim()
+            .toIntOrNull()?.coerceIn(-120, 120) ?: 0
+        val clockOffsetY = binding.edtLayoutY.text.toString().trim()
+            .toIntOrNull()?.coerceIn(-120, 120) ?: 0
 
         beginUpload()
         log(
             "Patching template: main ${template.mainImage.width}x" +
-                "${template.mainImage.height}, style=${style ?: "keep"}",
+                "${template.mainImage.height}, style=${style ?: "keep"}, " +
+                "clock offset=($clockOffsetX, $clockOffsetY)",
         )
 
         lifecycleScope.launch {
@@ -1047,7 +1052,14 @@ class MainActivity : AppCompatActivity() {
                         previewRgb = Rgb565.encode(previewPixels, preview.width, preview.height)
                     }
 
-                    template.patch(mainRgb, previewRgb, style, color)
+                    template.patch(
+                        mainRgb,
+                        previewRgb,
+                        style,
+                        color,
+                        clockOffsetX,
+                        clockOffsetY,
+                    )
                 }
             } catch (e: Exception) {
                 finishUpload(getString(R.string.build_failed, e.message ?: e.javaClass.simpleName))

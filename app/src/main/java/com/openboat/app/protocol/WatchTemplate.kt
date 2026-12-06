@@ -1,5 +1,7 @@
 package com.openboat.app.protocol
 
+import kotlin.math.roundToInt
+
 /**
  * Encodes ARGB pixels as little-endian RGB565, the format stored in TouchGUI
  * `.watch` image blocks (format nibble 4).
@@ -116,6 +118,8 @@ class WatchTemplate private constructor(
         preview: ByteArray? = null,
         style: Int? = null,
         color: Int? = null,
+        clockOffsetX: Int = 0,
+        clockOffsetY: Int = 0,
     ): ByteArray {
         val mainImage = mainImage
         require(mainImage.isRgb565()) {
@@ -171,11 +175,30 @@ class WatchTemplate private constructor(
             }
         }
 
+        // Shift the time and date labels. The config stores their positions as
+        // 8.8 fixed-point y/x pairs, +24 and +26 bytes into each label record.
+        if (clockOffsetX != 0 || clockOffsetY != 0) {
+            for (record in LABEL_RECORD_OFFSETS) {
+                shiftLabel(out, record, clockOffsetX, clockOffsetY)
+            }
+        }
+
         // The vendor packer refreshes i[15] with the total file length (which also
         // covers any trailing blobs after the images).
         TouchGuiProtocol.writeLe32(out, E1_OFFSET + 8 + 15 * 4, out.size)
 
         return out
+    }
+
+    private fun shiftLabel(out: ByteArray, recordOffset: Int, dx: Int, dy: Int) {
+        val base = configOffset + recordOffset
+        if (base + 28 > configOffset + configLength) return
+        val yOffset = base + 24
+        val xOffset = base + 26
+        val y = TouchGuiProtocol.readLe16(out, yOffset) / 256.0 + dy
+        val x = TouchGuiProtocol.readLe16(out, xOffset) / 256.0 + dx
+        TouchGuiProtocol.writeLe16(out, yOffset, (y * 256).roundToInt().coerceIn(0, 0xFFFF))
+        TouchGuiProtocol.writeLe16(out, xOffset, (x * 256).roundToInt().coerceIn(0, 0xFFFF))
     }
 
     companion object {
@@ -190,6 +213,13 @@ class WatchTemplate private constructor(
          * date record. Each is four bytes, `00 RR GG BB`.
          */
         private val LABEL_COLOR_OFFSETS = intArrayOf(36, 104)
+
+        /**
+         * Start of the time and date label records in the binary config blob,
+         * relative to [WatchTemplate.configOffset]. Each record stores its
+         * position as an 8.8 fixed-point `(y, x)` pair at +24 and +26.
+         */
+        private val LABEL_RECORD_OFFSETS = intArrayOf(16, 84)
 
         fun parse(bytes: ByteArray): WatchTemplate {
             require(bytes.size >= HEADER_SIZE + E1_SIZE) { "file is too small to be a .watch dial" }
