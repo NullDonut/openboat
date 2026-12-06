@@ -69,8 +69,9 @@ the Apex panel settings and the log.
 
 The preview on **FACES** is live: it shows the selected photo (or a black face)
 with the chosen time layout and accent. **LIBRARY** tiles are mini previews of
-the real TouchGUI layouts — `TimePosition` 1, 3, 4, 5 and 7, which are the only
-time styles the watch firmware exposes — not invented clock designs:
+the five real TouchGUI layouts — `TimePosition` 1, 3, 4, 5 and 7, which are the
+only time styles the watch firmware exposes — plus three OpenBoat-only preview
+styles. The real layouts are not invented clock designs:
 
 | Tile | `TimePosition` | Layout |
 |------|----------------|--------|
@@ -79,6 +80,12 @@ time styles the watch firmware exposes — not invented clock designs:
 | STYLE 3 | `4` | date above, time in the lower half |
 | STYLE 4 | `5` | time and date in the upper right |
 | STYLE 5 | `7` | thin stacked hour and minute, date below |
+
+The three extra tiles (CUSTOM STYLE 1–3) are preview-only: a minimal
+single-line clock, a digital clock over an accent pill, and a simple analogue
+dial. They are drawn in code and do not change the style bits uploaded to the
+watch; the upload still uses the selected real `TimePosition`, or the
+template's own style when **Keep template style** is selected.
 
 The geometry follows the vendor's own style previews; the artwork itself is
 redrawn in code. Both the library and **ACCENT** update the preview immediately

@@ -45,10 +45,10 @@ class WatchPreviewView @JvmOverloads constructor(
             invalidate()
         }
 
-    /** TouchGUI `TimePosition`: 1, 3, 4, 5 or 7. Other values fall back to 7. */
+    /** TouchGUI `TimePosition` (1, 3, 4, 5, 7) or a custom preview style (9-11). */
     var timePosition: Int = 7
         set(value) {
-            field = if (value in TIME_POSITIONS) value else 7
+            field = if (value in TIME_POSITIONS || value in CUSTOM_STYLE_POSITIONS) value else 7
             invalidate()
         }
 
@@ -259,16 +259,16 @@ class WatchPreviewView @JvmOverloads constructor(
                 drawText(canvas, time, rect.left + 200.9f * sx, rect.top + 73f * sy, 112.6f * sx, timeTypeface, Paint.Align.RIGHT)
                 drawDate(canvas, date, rect.left + 203f * sx, rect.top + 111.5f * sy, 79.1f * sx, Paint.Align.RIGHT)
             }
+            in CUSTOM_STYLE_POSITIONS -> {
+                drawCustomStyle(
+                    canvas, rect, sx, sy, timePosition, time, hour, minute, date,
+                )
+            }
             else -> {
-                // Position 7 (stacked) and custom styles
+                // Position 7: thin stacked hour and minute, date below.
                 drawText(canvas, hourText, rect.left + 122f * sx, rect.top + 113.7f * sy, 103f * sx, stackedTypeface, Paint.Align.CENTER)
                 drawText(canvas, minuteText, rect.left + 120.2f * sx, rect.top + 209f * sy, 101.3f * sx, stackedTypeface, Paint.Align.CENTER)
                 drawDate(canvas, date, rect.left + 119.6f * sx, rect.top + 252.5f * sy, 73f * sx, Paint.Align.CENTER)
-                
-                // Draw custom style overlays for positions 9, 10, 11
-                if (timePosition >= 9) {
-                    drawCustomStyleOverlay(canvas, rect, sx, sy, timePosition, hourText, minuteText, date)
-                }
             }
         }
     }
@@ -334,6 +334,93 @@ class WatchPreviewView @JvmOverloads constructor(
         }
     }
 
+    /**
+     * Draws the three custom preview styles that only exist in OpenBoat:
+     * 9 = minimal centred time, 10 = digital time over an accent pill,
+     * 11 = a simple analogue dial. They are preview-only and never change the
+     * TouchGUI style bits written into the uploaded template.
+     */
+    private fun drawCustomStyle(
+        canvas: Canvas,
+        rect: RectF,
+        sx: Float,
+        sy: Float,
+        position: Int,
+        time: String,
+        hour: Int,
+        minute: Int,
+        date: String,
+    ) {
+        when (position) {
+            9 -> {
+                // Nothing style: one line of time, no date.
+                drawText(
+                    canvas,
+                    time,
+                    rect.left + 120f * sx,
+                    rect.top + 160f * sy,
+                    120f * sx,
+                    timeTypeface,
+                    Paint.Align.CENTER,
+                )
+            }
+            10 -> {
+                // Digital style: time over a translucent accent panel.
+                fillPaint.color = accent
+                fillPaint.alpha = 40
+                val bgRect = RectF(
+                    rect.left + 40f * sx,
+                    rect.top + 130f * sy,
+                    rect.right - 40f * sx,
+                    rect.top + 230f * sy,
+                )
+                canvas.drawRoundRect(bgRect, 15f * sx, 15f * sy, fillPaint)
+                fillPaint.alpha = 255
+                drawText(
+                    canvas,
+                    time,
+                    rect.left + 120f * sx,
+                    rect.top + 190f * sy,
+                    120f * sx,
+                    timeTypeface,
+                    Paint.Align.CENTER,
+                )
+            }
+            11 -> {
+                // Analog style: hour and minute hands with the date below.
+                val centerX = rect.left + 120f * sx
+                val centerY = rect.top + 150f * sy
+                val radius = 58f * sx
+
+                val hourAngle = (hour % 12) * 30f + minute * 0.5f - 90f
+                val hourX = centerX + Math.cos(Math.toRadians(hourAngle.toDouble())) * radius * 0.5f
+                val hourY = centerY + Math.sin(Math.toRadians(hourAngle.toDouble())) * radius * 0.5f
+                strokePaint.color = TIME_COLOR
+                strokePaint.strokeWidth = 4f * sx
+                canvas.drawLine(centerX, centerY, hourX.toFloat(), hourY.toFloat(), strokePaint)
+
+                val minuteAngle = minute * 6f - 90f
+                val minuteX = centerX + Math.cos(Math.toRadians(minuteAngle.toDouble())) * radius * 0.72f
+                val minuteY = centerY + Math.sin(Math.toRadians(minuteAngle.toDouble())) * radius * 0.72f
+                strokePaint.strokeWidth = 2f * sx
+                canvas.drawLine(centerX, centerY, minuteX.toFloat(), minuteY.toFloat(), strokePaint)
+
+                fillPaint.color = accent
+                fillPaint.alpha = 255
+                canvas.drawCircle(centerX, centerY, 4f * sx, fillPaint)
+
+                drawDate(
+                    canvas,
+                    date,
+                    centerX,
+                    rect.top + 252.5f * sy,
+                    73f * sx,
+                    Paint.Align.CENTER,
+                )
+            }
+        }
+    }
+
     private companion object {
         const val TIME_COLOR = 0xFFF4F4F4.toInt()
         const val PANEL_WIDTH = 240f
@@ -342,51 +429,3 @@ class WatchPreviewView @JvmOverloads constructor(
         val CUSTOM_STYLE_POSITIONS = intArrayOf(9, 10, 11)
     }
 }
-
-
-    /** Draws additional elements for custom watchface styles (positions 9, 10, 11). */
-    private fun drawCustomStyleOverlay(canvas: Canvas, rect: RectF, sx: Float, sy: Float, position: Int, hourText: String, minuteText: String, date: String) {
-        when (position) {
-            9 -> {
-                // Nothing style - minimal text with no date
-                drawText(canvas, time, rect.left + 120f * sx, rect.top + 160f * sy, 120f * sx, stackedTypeface, Paint.Align.CENTER)
-            }
-            10 -> {
-                // Digital style - centered time with accent background
-                fillPaint.color = accent
-                fillPaint.alpha = 40 // 25% opacity accent background
-                val bgRect = RectF(rect.left + 40f * sx, rect.top + 140f * sy, rect.right - 40f * sx, rect.bottom - 40f * sy)
-                canvas.drawRoundRect(bgRect, 15f * sx, 15f * sy, fillPaint)
-                fillPaint.alpha = 255 // Reset opacity
-                drawText(canvas, time, rect.left + 120f * sx, rect.top + 190f * sy, 120f * sx, timeTypeface, Paint.Align.CENTER)
-            }
-            11 -> {
-                // Analog style - draw simple clock hands
-                val centerX = rect.left + 120f * sx
-                val centerY = rect.top + 160f * sy
-                val radius = 50f * sx
-                
-                // Hour hand
-                val hourAngle = (hour % 12) * 30f + minute * 0.5f - 90f
-                val hourX = centerX + Math.cos(Math.toRadians(hourAngle.toDouble())) * radius * 0.5f
-                val hourY = centerY + Math.sin(Math.toRadians(hourAngle.toDouble())) * radius * 0.5f
-                strokePaint.color = TIME_COLOR
-                strokePaint.strokeWidth = 4f * sx
-                canvas.drawLine(centerX, centerY, hourX.toFloat(), hourY.toFloat(), strokePaint)
-                
-                // Minute hand
-                val minuteAngle = minute * 6f - 90f
-                val minuteX = centerX + Math.cos(Math.toRadians(minuteAngle.toDouble())) * radius * 0.7f
-                val minuteY = centerY + Math.sin(Math.toRadians(minuteAngle.toDouble())) * radius * 0.7f
-                strokePaint.strokeWidth = 2f * sx
-                canvas.drawLine(centerX, centerY, minuteX.toFloat(), minuteY.toFloat(), strokePaint)
-                
-                // Center dot
-                fillPaint.color = accent
-                canvas.drawCircle(centerX, centerY, 4f * sx, fillPaint)
-                
-                // Date below
-                drawDate(canvas, date, centerX, rect.bottom - 30f * sy, 60f * sx, Paint.Align.CENTER)
-            }
-        }
-    }

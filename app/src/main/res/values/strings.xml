@@ -27,6 +27,7 @@
 
     <!-- Style library -->
     <string name="style_label">STYLE %1$d</string>
+    <string name="custom_style_label">CUSTOM STYLE %1$d</string>
     <string name="style_description">%1$s watch face</string>
 
     <!-- Health -->
@@ -125,4 +126,3 @@
         <item>Style 7</item>
     </string-array>
 </resources>
-<string name="custom_style_label">CUSTOM STYLE %1$d</string>

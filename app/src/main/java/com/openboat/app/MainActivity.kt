@@ -626,12 +626,10 @@ class MainActivity : AppCompatActivity() {
     private fun selectStyle(position: Int, animate: Boolean = true) {
         currentTimePosition = position
         styleTiles.forEach { (tilePosition, item) ->
-            val tileRes = if (tilePosition in CUSTOM_STYLE_POSITIONS) {
-                R.drawable.bg_custom_style_tile
-            } else if (tilePosition == position) {
-                R.drawable.bg_style_tile_selected
-            } else {
-                R.drawable.bg_style_tile
+            val tileRes = when {
+                tilePosition == position -> R.drawable.bg_style_tile_selected
+                tilePosition in CUSTOM_STYLE_POSITIONS -> R.drawable.bg_custom_style_tile
+                else -> R.drawable.bg_style_tile
             }
             item.thumbFrame.setBackgroundResource(tileRes)
         }
