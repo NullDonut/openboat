@@ -140,6 +140,7 @@ app/src/main/java/com/openboat/app/
   MainActivity.kt
 docs/PROTOCOL-APEX.md       Apex / user_wf notes
 docs/PROTOCOL-TOUCHGUI.md   TouchGUI / .watch notes
+protocol.md                 Running reverse-engineering log (both .watch variants)
 ```
 
 ## Disclaimer
