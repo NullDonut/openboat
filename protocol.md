@@ -302,6 +302,40 @@ Open question: hour and minute often share the `+24` candidate y/x, so the
 exact position encoding is not yet pinned down — the metric word at `+28`
 differs per element. The clock-offset test in the app is meant to resolve this.
 
+### Format lineage: the Actions / CMF scene format
+
+The Variant B resources are **not** vendor-invented: they are the Actions (ATS)
+scene format documented publicly for the CMF/Nothing Watch family. Verified by
+parsing a boAt `.sty`/`.res` with the documented structure:
+
+* `cloud_watch.sty` — scene table + node tree:
+  `u32 scene_count | u32 | scene[36 B] | nodes`.
+  Scene record: type, canvas, alpha, item count, first item, scene id,
+  `0x00010000`.
+  Node record: `u32 type | u32 id | u32 next` then type fields.
+  * type 4 image (40 B): pic index, x/y, w/h, bpp, format, res offset+length.
+  * type 2 text (36 B): text index, x/y, w/h, packed style, two colours.
+  * types 1/3 container/list with inline children.
+* `cloud_watch.res` — `RES\x19` picture pool; 16-byte entries
+  (`len`, type, name, end offset), pool at `0x10 + count*16`. Pictures are
+  LZ4-compressed RGB565 (entry type 14), matching the public codec table.
+* `cloud_watch.enG` / `zhC` — `RES\x19` string pools (type 3 entries) indexed
+  by the text nodes.
+* `config` — the JSON **source** scene (`dsc`, `LargeWatch`, `SmallWatch`).
+
+This matches `cmf.arnv.dev` / `fmctools/fmc` byte-for-byte in structure, so the
+public spec and tooling (`fwkit`, `fmc`) apply to boAt Variant B dials.
+
+The Variant A (Wave Magma) image header is the **same formula** as the Actions
+WFDL resource header, `(cf & 0x1F) | (width << 10) | (height << 21)`, and the
+WFDL widget vocabulary (`0x30` image, `0x60` number with a format string, `0x70`
+rotating hand, live-data ids 0x01 hour / 0x0B minute / 0x19 steps / 0x1A HR)
+matches the Variant A cloud faces. Variant A is therefore the same engine
+family in a different, vendor-compiled container.
+
+The Amazfit `.bin` files (magic `UIHH`, protobuf descriptors) are a **different**
+family and are not related to boAt.
+
 ### Variant B — scene-JSON container (`k602l`, `oy50`, `oy80`, `oy82`, `oy22`)
 
 Structure:
