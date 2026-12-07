@@ -67,6 +67,12 @@ class MainActivity : AppCompatActivity() {
     private var touchTransport: TouchGuiTransport? = null
     private var selectedBitmap: Bitmap? = null
     private var templateBytes: ByteArray? = null
+
+    /**
+     * True when [templateBytes] is not a Variant A dial. Such a file (for
+     * example an Actions/CMF scene container) is uploaded untouched.
+     */
+    private var rawTemplateMode = false
     private var scanJob: Job? = null
     private var uploading = false
     private var touchDevice = false
@@ -136,6 +142,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnPickImage.setOnClickListener { imageLauncher.launch("image/*") }
         binding.btnPickTemplate.setOnClickListener { templateLauncher.launch(arrayOf("*/*")) }
         binding.btnBoatTemplate.setOnClickListener { importBoatTemplate() }
+        binding.btnBoatVariantB.setOnClickListener { importBoatVariantB() }
         binding.btnUpload.setOnClickListener { startUpload() }
         binding.btnCopyLog.setOnClickListener { copyLog() }
         binding.btnSyncNow.setOnClickListener { syncNow() }
@@ -527,7 +534,11 @@ class MainActivity : AppCompatActivity() {
             val loaded = try {
                 withContext(Dispatchers.IO) {
                     source.extract(touchWatchName, info.screenWidth, info.screenHeight)?.let {
-                        Triple(it.watchBytes, WatchTemplate.parse(it.watchBytes), it.project)
+                        Triple(
+                            it.watchBytes,
+                            runCatching { WatchTemplate.parse(it.watchBytes) }.getOrNull(),
+                            it.project,
+                        )
                     }
                 }
             } catch (e: Exception) {
@@ -545,8 +556,46 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun applyTemplate(bytes: ByteArray, template: WatchTemplate, source: String) {
+    /**
+     * Firmware test: pull the 240x282 Variant B (Actions/CMF scene) dial out of
+     * the boAt app and upload it unchanged. If the watch draws it, the Magma
+     * accepts the richer scene format; if not, it is ignored.
+     */
+    private fun importBoatVariantB() {
+        if (uploading) return
+        val source = BoAtTemplateSource(this)
+        if (!source.isInstalled()) {
+            toast(getString(R.string.boat_not_installed))
+            return
+        }
+
+        lifecycleScope.launch {
+            val bytes = try {
+                withContext(Dispatchers.IO) { source.extractProject(VARIANT_B_PROJECT) }
+            } catch (e: Exception) {
+                log("Variant B import failed: ${e.message ?: e.javaClass.simpleName}")
+                null
+            }
+
+            if (isFinishing || isDestroyed) return@launch
+            if (bytes == null) {
+                toast(getString(R.string.boat_template_failed))
+                return@launch
+            }
+
+            applyTemplate(bytes, null, "boAt app ($VARIANT_B_PROJECT, Variant B)")
+            toast(getString(R.string.variant_b_warning))
+        }
+    }
+
+    private fun applyTemplate(bytes: ByteArray, template: WatchTemplate?, source: String) {
         templateBytes = bytes
+        rawTemplateMode = template == null
+        if (template == null) {
+            binding.txtTemplate.text = getString(R.string.template_raw, bytes.size)
+            log("Raw template from $source: ${bytes.size} bytes (unrecognized; uploads unchanged)")
+            return
+        }
         binding.txtTemplate.text = getString(
             R.string.template_summary,
             template.screenWidth,
@@ -856,10 +905,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun readTemplate(uri: Uri): Pair<ByteArray, WatchTemplate>? {
+    private fun readTemplate(uri: Uri): Pair<ByteArray, WatchTemplate?>? {
         val raw = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
         val watch = extractWatchFile(raw) ?: raw
-        val parsed = WatchTemplate.parse(watch)
+        val parsed = runCatching { WatchTemplate.parse(watch) }.getOrNull()
         return watch to parsed
     }
 
@@ -986,12 +1035,18 @@ class MainActivity : AppCompatActivity() {
             toast(getString(R.string.connect_first))
             return
         }
-        val source = selectedBitmap ?: run {
-            toast(getString(R.string.choose_first))
-            return
-        }
         val rawTemplate = templateBytes ?: run {
             toast(getString(R.string.choose_template_first))
+            return
+        }
+        if (rawTemplateMode) {
+            beginUpload()
+            log("Uploading raw .watch: ${rawTemplate.size} bytes (no photo patch)")
+            uploadPatchedDial(connection, rawTemplate)
+            return
+        }
+        val source = selectedBitmap ?: run {
+            toast(getString(R.string.choose_first))
             return
         }
         val template = try {
@@ -1067,10 +1122,16 @@ class MainActivity : AppCompatActivity() {
             }
 
             log("Patched template: ${patched.size} bytes")
+            uploadPatchedDial(connection, patched)
+        }
+    }
 
+    /** Uploads a finished `.watch` blob and drives the progress UI. */
+    private fun uploadPatchedDial(connection: TouchGuiTransport, bytes: ByteArray) {
+        lifecycleScope.launch {
             val error = try {
                 withContext(Dispatchers.IO) {
-                    connection.uploadDial(patched) { percent ->
+                    connection.uploadDial(bytes) { percent ->
                         runOnUiThread {
                             binding.progress.progress = percent
                             binding.txtProgress.text = getString(R.string.percent, percent)
@@ -1283,6 +1344,9 @@ class MainActivity : AppCompatActivity() {
         const val TAB_DAY = 0
         const val TAB_WEEK = 1
         const val TAB_MONTH = 2
+
+        /** boAt project that ships the 240x282 Variant B (scene) template. */
+        const val VARIANT_B_PROJECT = "k602l"
 
         const val DEMO_BATTERY = 86
         const val DEMO_BATTERY_DAYS = 9

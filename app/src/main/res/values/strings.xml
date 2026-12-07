@@ -77,6 +77,9 @@
     <string name="boat_not_installed">boAt Wearables is not installed on this phone</string>
     <string name="boat_template_failed">Could not find a compatible template in the boAt app</string>
     <string name="no_template">No template selected</string>
+    <string name="variant_b_button">Import Variant B test (k602l)</string>
+    <string name="variant_b_warning">Variant B uploaded unchanged — only works if the watch accepts the scene format</string>
+    <string name="template_raw">Raw .watch loaded: %1$d bytes · unrecognized, uploads unchanged</string>
     <string name="template_summary">%1$d × %2$d panel · main image %3$d × %4$d · %5$d image(s)</string>
     <string name="template_failed">Could not read that .watch template</string>
     <string name="choose_template_first">Choose a .watch template first</string>

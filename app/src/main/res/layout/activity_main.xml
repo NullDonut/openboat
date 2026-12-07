@@ -764,6 +764,19 @@
                         app:backgroundTint="@color/pill_white"
                         app:cornerRadius="23dp" />
 
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnBoatVariantB"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="46dp"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/variant_b_button"
+                        android:textAllCaps="false"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp"
+                        app:cornerRadius="23dp"
+                        app:strokeColor="@color/outline" />
+
                     <TextView
                         android:id="@+id/txtTemplate"
                         android:layout_width="match_parent"

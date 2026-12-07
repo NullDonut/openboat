@@ -67,6 +67,19 @@ class BoAtTemplateSource(private val context: Context) {
         }
     }
 
+    /**
+     * Returns the first `.watch` file inside a named project bundle, without
+     * parsing it. Used to pull the 240x282 Variant B (scene) template raw.
+     */
+    fun extractProject(project: String): ByteArray? {
+        val apk = findApk() ?: return null
+        ZipFile(apk).use { zip ->
+            val bundle = zip.getEntry("assets/touchwatchface/$project.zip") ?: return null
+            val bundleBytes = zip.getInputStream(bundle).use { it.readBytes() }
+            return firstWatch(bundleBytes)
+        }
+    }
+
     private fun findApk(): File? {
         val pm = context.packageManager
         return try {
