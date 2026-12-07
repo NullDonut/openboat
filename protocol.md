@@ -280,6 +280,28 @@ The top-level header differs from the local photo template (the E1 block here
 is zeroed), so a cloud dial is not directly parseable by `WatchTemplate.parse`;
 its scene records are the valuable part.
 
+#### Five cloud samples (same container)
+
+| Sample | Elements | Formats | Notes |
+|--------|----------|---------|-------|
+| autumn | 4 | `%02d`, `%02d`, `%s %02d`, `%d` | steps complication |
+| flip clock | 4 | `%02d`, `%02d`, `%02d/%02d`, `%s` | date + weekday |
+| colour X | 4 | `%02d`, `%02d`, `%02d/%02d  %s`, `%d` | complication |
+| ornate | 4 | `%02d`, `%02d`, `%02d`, `%s` | decorative background |
+| analog | 5 | `%02d`, `%s`, `%d`, `%d`, `%d` | analog hands + 3 gauges |
+
+Container: `u32 sceneSize` at 0, 140 reserved bytes, **`u32 at 148 = element
+count`**, config at 152. Records are 68 bytes; the first starts at `config+16`
+for 4 elements and `config+44` for 5.
+
+The engine renders digital, flip-clock, **analog hands**, and numeric
+complications (battery, steps, calories, heart) over a 240x282 background with
+a 140x164 composited preview.
+
+Open question: hour and minute often share the `+24` candidate y/x, so the
+exact position encoding is not yet pinned down — the metric word at `+28`
+differs per element. The clock-offset test in the app is meant to resolve this.
+
 ### Variant B — scene-JSON container (`k602l`, `oy50`, `oy80`, `oy82`, `oy22`)
 
 Structure:
