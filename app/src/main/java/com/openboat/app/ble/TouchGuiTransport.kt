@@ -243,7 +243,11 @@ class TouchGuiTransport(private val context: Context) {
      * Uploads a patched `.watch` file and finalises it with the install
      * command. [onProgress] receives 0..100.
      */
-    suspend fun uploadDial(file: ByteArray, onProgress: (Int) -> Unit = {}) {
+    suspend fun uploadDial(
+        file: ByteArray,
+        dialType: Int = TouchGuiProtocol.DIAL_TYPE_PHOTO,
+        onProgress: (Int) -> Unit = {},
+    ) {
         require(protocolVersion > 0) { "call initialize() before uploading a dial" }
 
         val start = request(
@@ -251,7 +255,7 @@ class TouchGuiTransport(private val context: Context) {
             frame = TouchGuiProtocol.buildInstallDial(
                 mode = TouchGuiProtocol.INSTALL_START,
                 dialId = 0,
-                dialType = TouchGuiProtocol.DIAL_TYPE_PHOTO,
+                dialType = dialType,
                 fileLength = file.size,
                 protocolVersion = protocolVersion,
             ),
@@ -320,7 +324,7 @@ class TouchGuiTransport(private val context: Context) {
             frame = TouchGuiProtocol.buildInstallDial(
                 mode = TouchGuiProtocol.INSTALL_FINISH,
                 dialId = 0,
-                dialType = TouchGuiProtocol.DIAL_TYPE_PHOTO,
+                dialType = dialType,
                 fileLength = file.size,
                 protocolVersion = protocolVersion,
             ),

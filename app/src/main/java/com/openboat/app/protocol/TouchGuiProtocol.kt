@@ -46,6 +46,9 @@ object TouchGuiProtocol {
     /** Dial type used by the photo-dial builder (`TGDialOptions.photoDial()`). */
     const val DIAL_TYPE_PHOTO = 1
 
+    /** Dial type used by the cloud/scene builder (`cloudDial()`, `new C0338n1(0)`). */
+    const val DIAL_TYPE_CLOUD = 0
+
     /** Device info block returned by `0x02/0x01`. */
     data class DeviceInfo(
         val id: Int,

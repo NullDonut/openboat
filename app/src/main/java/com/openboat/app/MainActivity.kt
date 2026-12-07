@@ -1041,8 +1041,11 @@ class MainActivity : AppCompatActivity() {
         }
         if (rawTemplateMode) {
             beginUpload()
-            log("Uploading raw .watch: ${rawTemplate.size} bytes (no photo patch)")
-            uploadPatchedDial(connection, rawTemplate)
+            log(
+                "Uploading raw .watch: ${rawTemplate.size} bytes " +
+                    "(no photo patch, cloud dial type)",
+            )
+            uploadPatchedDial(connection, rawTemplate, TouchGuiProtocol.DIAL_TYPE_CLOUD)
             return
         }
         val source = selectedBitmap ?: run {
@@ -1122,16 +1125,20 @@ class MainActivity : AppCompatActivity() {
             }
 
             log("Patched template: ${patched.size} bytes")
-            uploadPatchedDial(connection, patched)
+            uploadPatchedDial(connection, patched, TouchGuiProtocol.DIAL_TYPE_PHOTO)
         }
     }
 
     /** Uploads a finished `.watch` blob and drives the progress UI. */
-    private fun uploadPatchedDial(connection: TouchGuiTransport, bytes: ByteArray) {
+    private fun uploadPatchedDial(
+        connection: TouchGuiTransport,
+        bytes: ByteArray,
+        dialType: Int,
+    ) {
         lifecycleScope.launch {
             val error = try {
                 withContext(Dispatchers.IO) {
-                    connection.uploadDial(bytes) { percent ->
+                    connection.uploadDial(bytes, dialType) { percent ->
                         runOnUiThread {
                             binding.progress.progress = percent
                             binding.txtProgress.text = getString(R.string.percent, percent)
