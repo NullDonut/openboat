@@ -230,6 +230,56 @@ Y should move the time/date down, a positive X to the right. If it works, the
 same fields are the hook for aligning a native clock to an imported
 Pebble/LVGL/Framer layout.
 
+### Cloud dial (same binary engine, richer scene)
+
+A real cloud dial for the 240x282 family (190,433 bytes) uses the **same
+engine** as the photo template but a scene config with four elements instead of
+one clock block:
+
+```
+0      u32 = 1205                (scene block size; exact meaning unconfirmed)
+4..143 reserved (zero)
+148    u32 = 4
+152    config: 16-byte header, then 68-byte element records
+```
+
+Elements (record start relative to config):
+
+| Element | Start | Format | Colour | Position |
+|---------|-------|--------|--------|----------|
+| hour | +16 | `%02d` | `00 ff ff ff` | y 184.27, x 32.00 |
+| minute | +84 | `%02d` | `00 ff ff ff` | y 184.27, x 32.00 |
+| date | +152 | `%s %02d` | `00 ff ff ff` | y 92.27, x 32.00 |
+| steps | +220 | `%d` | sprite ref (not RGB) | y 120.31, x 32.75 |
+
+Each record:
+
+```
++0   u32  type / marker
++12  u32  marker
++20  u32  colour (text elements) or sprite reference (numeric)
++24  u16  y, 8.8 fixed point
++26  u16  x, 8.8 fixed point
++28  u32  16.16 value (font/metric; differs per element)
++36  cstr format string
+```
+
+After the records: a ~7.9 KB glyph/font block, then the character table
+`0123456789: ` and the English weekday names. Image size table near `+1040`:
+
+```
+16424, 135364, 45924
+```
+
+Image 0 (background, 240x282 RGB565) at file offset **9145**; image 1 is the
+vendor's **composited preview** (140x164) at **144509**. The preview shows
+`10`/`09`/`Wed 23`/step count, which confirms the firmware/engine draws the
+elements at runtime and the background image carries no clock.
+
+The top-level header differs from the local photo template (the E1 block here
+is zeroed), so a cloud dial is not directly parseable by `WatchTemplate.parse`;
+its scene records are the valuable part.
+
 ### Variant B — scene-JSON container (`k602l`, `oy50`, `oy80`, `oy82`, `oy22`)
 
 Structure:
